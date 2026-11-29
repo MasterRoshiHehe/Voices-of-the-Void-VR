@@ -103,7 +103,7 @@ examples/example_plugin/Plugin.cpp); github.com/praydog/UEVR-nightly releases.
 - Options: (a) move to a UEVR nightly (in-game panel in the UEVR menu; everything built on 1.05 must be re-verified on
   both runtimes); (b) stay on 1.05 and render our own ImGui window from votv_controls.dll (Dear ImGui is MIT; UEVR's
   example code is all-rights-reserved, so written from scratch), with controller navigation; (c) desktop Hand-Tuner
-  window (built, scripts/hand_tuner.py). Decision: pending the user.
+  window (built, later removed 2026-11-29 with the finger revert). Superseded by the Blender add-on.
 
 ## Unknowns to close
 

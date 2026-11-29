@@ -10,7 +10,6 @@
 //   votv_controls_trace.txt     every sent key/wheel/recentre/release with ms timestamps
 //   votv_driver.txt             test driver mailbox (scripted controller states; see run_driver_file)
 #include <windows.h>
-#include <psapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -21,8 +20,6 @@
 
 #include "uevr/Plugin.hpp"
 #include "mapper.hpp"
-#include "xr_hands.hpp"
-#include <openvr.h>   // SteamVR skeletal input (Index per-finger curl); tools/openvr-sdk headers, loaded via UEVR's openvr_api.dll
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -64,11 +61,6 @@ WORD vk_for(const std::string& k) {
 
 class VotvControls : public Plugin {
 public:
-    void on_dllmain() override {
-        // before UEVR creates its OpenXR instance (~2 s later): add hand tracking (xr_hands.hpp). Not under the loader lock.
-        CreateThread(nullptr, 0, [](LPVOID) -> DWORD { xrh::install(); return 0; }, nullptr, 0, nullptr);
-    }
-
     void on_initialize() override {
         dir_ = API::get()->get_persistent_dir();
         trace_.open(dir_ / "votv_controls_trace.txt", std::ios::app);
@@ -104,16 +96,10 @@ public:
 
     void on_pre_engine_tick(API::UGameEngine*, float) override {
         const double t = now_ms();
-        if (t - settings_check_t_ > 250) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
+        if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
         if (t - uevr_check_t_ > 1000) { uevr_check_t_ = t; enforce_uevr_values(); }
-        if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str());
-            if (presets_t_ == 0) load_presets(); else API::get()->dispatch_lua_event("votv_presets", presets_text().c_str()); presets_t_ = t;
-            // game's own open/fist finger rotations (tools/animread writes it; game-derived, so never in the repo)
-            if (game_poses_.empty()) game_poses_ = read_file(dir_ / "votv_game_hand_poses.txt");
-            if (!game_poses_.empty()) API::get()->dispatch_lua_event("votv_game_poses", game_poses_.c_str()); }
-        if (t - settings_check_t_ < 50) poll_preset_saves();
-        if (t - presets_poll_t_ > 250) { presets_poll_t_ = t; reload_presets_if_changed(); }
+        if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str()); }
 
         votv::PadState p;
         double pad_t;
@@ -135,7 +121,6 @@ public:
         mask_for_pointer(p);
         mapper_.update(p, t);
         smooth_turn(p, t);
-        update_fingers(p, t);
     }
 
     // Menu laser pointer (main-menu thread's votv_pointer.dll) owns the pointing hand's trigger, stick and A
@@ -205,12 +190,6 @@ private:
     double turn_t_{0};
     float turn_speed_{120}, turn_deadzone_{0.2f}, yaw_scale_{2.5f};
     int turn_method_{0};
-    float finger_speed_{14}, thumb_rest_{0.6f};
-    xrh::Tracker xr_;
-    int hand_tracking_{1};
-    UEVR_ActionHandle touch_h_[2][3]{};
-    const char* touch_right_[3]{"/actions/default/in/AButtonTouchRight", "/actions/default/in/BButtonTouchRight", "/actions/default/in/ThumbrestTouchRight"};
-    const char* touch_left_[3]{"/actions/default/in/AButtonTouchLeft", "/actions/default/in/BButtonTouchLeft", "/actions/default/in/ThumbrestTouchLeft"};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
     bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true};
@@ -292,9 +271,6 @@ private:
         turn_deadzone_ = std::clamp(num("ctl_turn_deadzone", turn_deadzone_), 0.f, 0.9f);
         yaw_scale_ = std::max(0.01f, num("ctl_yaw_scale", yaw_scale_));
         turn_method_ = (int)num("ctl_turn_method", 0);
-        finger_speed_ = num("ctl_finger_speed", 14);
-        thumb_rest_ = num("ctl_thumb_rest", 0.6f);
-        hand_tracking_ = (int)num("ctl_hand_tracking", 1);
         int aim = (int)num("ctl_aim_method", 1);   // UEVR enum: 0 game, 1 head, 2 right controller, 3 left; hand ray: votv_hand_aim.lua
         if (s.left_handed && aim == 2) aim = 3;
         if (aim >= 0 && aim <= 5) aim_method_ = aim;
@@ -305,181 +281,6 @@ private:
         log("settings %s (%s): enabled=%d left_handed=%d aim=%d snap=%d zero_pad=%d trig=%.2f/%.2f move=%.2f",
             first ? "loaded" : "reloaded", text.empty() ? "file missing, defaults" : "file", s.enabled, s.left_handed,
             aim_method_, snap_turn_, zero_pad_, s.trigger_press, s.trigger_release, s.move_threshold);
-    }
-
-
-    // ---- finger curl for the VR hands (votv_hands.lua) ----
-    // User 2026-11-27 18:30: grip curls middle/ring/pinky, trigger the index finger, face buttons the thumb; Valve
-    // Index (Knuckles) must drive all five fingers. Source per run: SteamVR skeletal summary (UEVR's manifest has
-    // /actions/default/in/Skeleton{Left,Right}Hand) when UEVR runs on OpenVR and the device reports it, else the
-    // buttons (UEVR's emulated XInput: analog triggers, digital grips/face buttons). Curls are 0..1 per finger
-    // (thumb, index, middle, ring, pinky), smoothed, and sent to Lua as "votv_fingers" events (max 60 Hz).
-    vr::IVRInput* vrin_{nullptr};
-    vr::VRActionHandle_t skel_[2]{0, 0};
-    bool vr_tried_{false};
-    std::string finger_src_;
-    float curl_[2][5]{}, curl_sent_[2][5]{};
-    double finger_t_{0}, finger_sent_t_{0};
-
-    bool skeletal(int side, float out[5]) {
-        if (!vr_tried_) {
-            vr_tried_ = true;
-            if (API::VR::is_openvr()) {
-                HMODULE m = GetModuleHandleW(L"openvr_api.dll");
-                using Fn = void* (*)(const char*, vr::EVRInitError*);
-                auto fn = m ? (Fn)GetProcAddress(m, "VR_GetGenericInterface") : nullptr;
-                vr::EVRInitError err = vr::VRInitError_None;
-                if (fn) vrin_ = (vr::IVRInput*)fn(vr::IVRInput_Version, &err);
-                if (vrin_) {
-                    vrin_->GetActionHandle("/actions/default/in/SkeletonLeftHand", &skel_[0]);
-                    vrin_->GetActionHandle("/actions/default/in/SkeletonRightHand", &skel_[1]);
-                }
-                event(std::string("fingers: SteamVR input ") + (vrin_ ? "found" : "not available"));
-            }
-        }
-        if (vrin_ == nullptr || skel_[side] == 0) return false;
-        vr::VRSkeletalSummaryData_t d{};
-        if (vrin_->GetSkeletalSummaryData(skel_[side], vr::VRSummaryType_FromDevice, &d) != vr::VRInputError_None) return false;
-        for (int f = 0; f < 5; ++f) out[f] = std::clamp(d.flFingerCurl[f], 0.f, 1.f);
-        return true;
-    }
-
-    void update_fingers(const votv::PadState& p, double t) {
-        const double dt = finger_t_ > 0 ? std::min(100.0, t - finger_t_) / 1000.0 : 0.0;
-        finger_t_ = t;
-        for (int side = 0; side < 2; ++side) {
-            float target[5];
-            std::string src = "openxr hand tracking";
-            bool got = false;
-            if (API::VR::is_openxr() && hand_tracking_ != 0) {
-                auto* ox = API::get()->param()->openxr;
-                if (!xr_.tried && ox->get_xr_session() != nullptr) {
-                    if (!xrh::g_log.empty()) event("fingers: " + xrh::g_log);
-                    {   // which openxr_loader modules are loaded (a second copy would bypass the hook)
-                        std::string mods;
-                        HMODULE hm[1024]; DWORD need = 0;
-                        if (K32EnumProcessModules(GetCurrentProcess(), hm, sizeof(hm), &need))
-                            for (DWORD i = 0; i < need / sizeof(HMODULE); ++i) {
-                                char path[MAX_PATH]{}; GetModuleFileNameA(hm[i], path, MAX_PATH);
-                                if (std::strstr(path, "openxr_loader") || std::strstr(path, "OPENXR_LOADER")) mods += std::string(path) + " ";
-                            }
-                        event("fingers: loaded openxr_loader modules: " + mods);
-                    }
-                    xr_.init((XrInstance)ox->get_xr_instance(), (XrSession)ox->get_xr_session());
-                    event("fingers: " + xr_.status);
-                }
-                if (xr_.ok) got = xr_.curls((XrSpace)ox->get_stage_space(), side, target);
-            }
-            if (!got) src = "skeletal";
-            if (!got && !skeletal(side, target)) {
-                src = "buttons";
-                const bool right = side == 1;
-                const float trig = right ? p.rt : p.lt;
-                const bool grip = (p.buttons & (right ? votv::PAD_RSHOULDER : votv::PAD_LSHOULDER)) != 0;
-                const bool thumb = (p.buttons & (right ? (votv::PAD_A | votv::PAD_B | votv::PAD_RTHUMB)
-                                                       : (votv::PAD_X | votv::PAD_Y | votv::PAD_LTHUMB))) != 0;
-                // Touch states (UEVR OpenXR actions, research doc): a thumb resting on A/B (X/Y) or the thumbrest
-                // lowers the thumb part-way; a press closes it; lifted = thumb up.
-                bool rest = false;
-                if (touch_h_[0][0] == 0) for (int s3 = 0; s3 < 2; ++s3) for (int a = 0; a < 3; ++a)
-                    touch_h_[s3][a] = API::VR::get_action_handle(s3 == 1 ? touch_right_[a] : touch_left_[a]);
-                const auto src = right ? API::VR::get_right_joystick_source() : API::VR::get_left_joystick_source();
-                for (int a = 0; a < 3; ++a) if (touch_h_[side][a] != 0 && API::VR::is_action_active(touch_h_[side][a], src)) rest = true;
-                // Pose presets per button state (user 19:19: "save presets for the different button presses").
-                // Base pose: open -> trigger (blended by how far the trigger is pulled), or grip -> fist with the
-                // grip held; the thumb comes from the "thumb rest" / "thumb press" preset when touched / pressed.
-                const float tv = std::clamp(trig, 0.f, 1.f);
-                const float* a = presets_[grip ? P_GRIP : P_OPEN];
-                const float* b = presets_[grip ? P_FIST : P_TRIGGER];
-                for (int f = 0; f < 5; ++f) target[f] = a[f] + (b[f] - a[f]) * tv;
-                if (thumb) target[0] = presets_[P_THUMB_PRESS][0];
-                else if (rest) target[0] = presets_[P_THUMB_REST][0];
-            }
-            if (side == 1 && src != finger_src_) { finger_src_ = src; event("fingers: source " + src); }
-            // close faster than open (research doc: smoothing ~15-25 Hz, closing quicker feels right)
-            for (int f = 0; f < 5; ++f) {
-                const float rate = target[f] > curl_[side][f] ? finger_speed_ * 1.5f : finger_speed_;
-                curl_[side][f] += (target[f] - curl_[side][f]) * (float)std::min(1.0, dt * rate);
-            }
-        }
-        bool changed = false;
-        for (int s2 = 0; s2 < 2; ++s2) for (int f = 0; f < 5; ++f) if (std::fabs(curl_[s2][f] - curl_sent_[s2][f]) > 0.01f) changed = true;
-        if (!changed || t - finger_sent_t_ < 16) return;
-        finger_sent_t_ = t;
-        char buf[160];
-        snprintf(buf, sizeof(buf), "L %.2f %.2f %.2f %.2f %.2f R %.2f %.2f %.2f %.2f %.2f",
-                 curl_[0][0], curl_[0][1], curl_[0][2], curl_[0][3], curl_[0][4], curl_[1][0], curl_[1][1], curl_[1][2], curl_[1][3], curl_[1][4]);
-        std::memcpy(curl_sent_, curl_, sizeof(curl_));
-        API::get()->dispatch_lua_event("votv_fingers", buf);
-    }
-
-
-    // ---- hand pose presets (votv_hand_presets.txt in the profile folder; edited from the Lua debug panel) ----
-    enum { P_OPEN, P_TRIGGER, P_GRIP, P_FIST, P_THUMB_REST, P_THUMB_PRESS, P_COUNT };
-    static constexpr const char* preset_names_[P_COUNT]{"open", "trigger", "grip", "fist", "thumb_rest", "thumb_press"};
-    float presets_[P_COUNT][5]{
-        // rest = fingers resting on a held controller (marks 20:09: a flat open hand looked like a claw)
-        {0.40f, 0.30f, 0.45f, 0.50f, 0.50f}, {0.40f, 0.90f, 0.45f, 0.50f, 0.50f}, {0.45f, 0.30f, 0.95f, 0.95f, 0.95f},
-        {0.70f, 0.90f, 0.95f, 0.95f, 0.95f}, {0.55f, 0.f, 0.f, 0.f, 0.f}, {0.85f, 0.f, 0.f, 0.f, 0.f}};
-    std::streamoff log_pos_{-1};
-    double presets_t_{0};
-    std::string game_poses_;
-
-    std::string presets_text() {
-        std::string t;
-        for (int i = 0; i < P_COUNT; ++i) {
-            char b[160]; snprintf(b, sizeof(b), "%s=%.2f %.2f %.2f %.2f %.2f\n", preset_names_[i],
-                                  presets_[i][0], presets_[i][1], presets_[i][2], presets_[i][3], presets_[i][4]);
-            t += b;
-        }
-        return t;
-    }
-    void parse_presets(const std::string& text) {
-        for (int i = 0; i < P_COUNT; ++i) {
-            auto k = text.find(std::string(preset_names_[i]) + "=");
-            if (k == std::string::npos) continue;
-            float v[5]; int n = sscanf_s(text.c_str() + k + strlen(preset_names_[i]) + 1, "%f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
-            if (n == 5) for (int f = 0; f < 5; ++f) presets_[i][f] = std::clamp(v[f], 0.f, 1.f);
-        }
-    }
-    void load_presets() {
-        std::string t = read_file(dir_ / "votv_hand_presets.txt");
-        if (!t.empty()) parse_presets(t);
-        event(std::string("fingers: presets ") + (t.empty() ? "default" : "loaded from votv_hand_presets.txt"));
-        API::get()->dispatch_lua_event("votv_presets", presets_text().c_str());
-    }
-    // The Lua panel can't write files, so it logs "PRESETS SAVE <text>"; read new UEVR log lines every second.
-    fs::file_time_type presets_mtime_{};
-    double presets_poll_t_{0};
-    void reload_presets_if_changed() {   // Hand-Tuner.bat writes the file directly
-        std::error_code ec;
-        auto mt = fs::last_write_time(dir_ / "votv_hand_presets.txt", ec);
-        if (ec || mt == presets_mtime_) return;
-        presets_mtime_ = mt;
-        parse_presets(read_file(dir_ / "votv_hand_presets.txt"));
-        API::get()->dispatch_lua_event("votv_presets", presets_text().c_str());
-    }
-    void poll_preset_saves() {
-        reload_presets_if_changed();
-        std::ifstream f(dir_ / "log.txt", std::ios::binary);
-        if (!f) return;
-        f.seekg(0, std::ios::end);
-        std::streamoff end = f.tellg();
-        if (log_pos_ < 0 || end < log_pos_) { log_pos_ = end; return; }
-        if (end == log_pos_) return;
-        f.seekg(log_pos_);
-        std::string chunk((size_t)(end - log_pos_), '\0');
-        f.read(chunk.data(), chunk.size());
-        log_pos_ = end;
-        auto k = chunk.rfind("PRESETS SAVE ");
-        if (k == std::string::npos) return;
-        std::string line = chunk.substr(k + 13, chunk.find('\n', k) - k - 13);
-        for (auto& c : line) if (c == ';') c = '\n';
-        parse_presets(line);
-        std::ofstream o(dir_ / "votv_hand_presets.txt", std::ios::binary | std::ios::trunc);
-        o << presets_text();
-        event("fingers: presets saved to votv_hand_presets.txt");
-        API::get()->dispatch_lua_event("votv_presets", presets_text().c_str());
     }
 
     // UEVR mod values this plugin owns. Checked every second; re-set and logged when they differ (profile

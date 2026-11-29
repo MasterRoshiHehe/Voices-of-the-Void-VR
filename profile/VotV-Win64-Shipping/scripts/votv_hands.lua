@@ -17,7 +17,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hands] " .. tostring(s)) end) end
 
-local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_preview = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_curl_deg = 80, hands_mcp = 55, hands_pip = 70, hands_dip_ratio = 0.6, hands_relax = 0.1, hands_splay = 0, hands_thumb_opp = 0, hands_curl_axis = 0, hands_curl_sign = 1, hands_thumb_axis = 0, hands_relax_deg = 10, hands_seg1 = 0.8, hands_seg2 = 1.0, hands_seg3 = 0.67, hands_thumb_sign = 1, hands_f_thumb = 1, hands_f_index = 2, hands_f_middle = 3, hands_f_ring = 4, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
+local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -20 }
 local active = false
 
@@ -358,7 +358,7 @@ local function make_mannequin_hand(pawn, side, mesh)
 end
 
 local function calibrate_hand(side) end   -- v1 leftover, nothing to measure in v2
-local function apply_hand_offsets() st.finger_rest = nil; st.curl_force = true; for side = 0, 1 do if st.hand_bone and st.hand_bone[side] then pose_hand(side) else pose_built(side) end end end
+local function apply_hand_offsets() for side = 0, 1 do if st.hand_bone and st.hand_bone[side] then pose_hand(side) else pose_built(side) end end end
 
 -- Run 16:55 (user): "my player body is stuck to my left hand" with only the flashlight attached, so moving the
 -- game's own light_R drags other parts of the player with it. The game's light stays where it is (dark: its
@@ -469,9 +469,6 @@ local function make_torch_model(pawn)
 end
 
 local function setup(pawn)
-    log(string.format("setup: finger bend mcp %s pip %s dip_ratio %s relax %s axis %s; flash_intensity %s",
-        tostring(cfg.hands_mcp), tostring(cfg.hands_pip), tostring(cfg.hands_dip_ratio), tostring(cfg.hands_relax),
-        tostring(cfg.hands_curl_axis), tostring(cfg.flash_intensity)))
     st.pawn = pawn
     st.hands, st.hand_states, st.hand_base, st.calibrated, st.hand_bone = {}, {}, {}, {}, {}
     st.light, st.light_state, st.torch, st.torch_state, st.torch_vis = nil, nil, nil, nil, nil
@@ -487,225 +484,11 @@ local function setup(pawn)
             log("hands: kerfurOmega_KelSkin in memory: " .. tostring(mm ~= nil))
         end
         if mm == nil and cfg.hands_style >= 2 then mm = load_mannequin() end
-        if mm ~= nil then make_mannequin_hand(pawn, 1, mm); make_mannequin_hand(pawn, 0, mm); st.finger_rest = nil; st.curl_force = true
+        if mm ~= nil then make_mannequin_hand(pawn, 1, mm); make_mannequin_hand(pawn, 0, mm)
         elseif cfg.hands_style >= 1 then make_built_hand(pawn, 1); make_built_hand(pawn, 0); apply_hand_offsets()
         else make_hand(pawn, 1); make_hand(pawn, 0) end
     end
     if cfg.flash_on ~= 0 then make_flashlight(pawn) end
-end
-
-
-
--- Finger curl (user 2026-11-27 18:30): curls arrive from the controls plugin as "votv_fingers" events
--- ("L t i m r p R t i m r p", 0..1; source: SteamVR skeletal summary on Index/Knuckles, else grip/trigger/face
--- buttons). The Kel-skin rig has four fingers, finger_N_1..3_<side>; hands_f_thumb/index/middle/ring pick N for
--- thumb, index, middle and ring+pinky (pinky drives the ring finger's chain too: the max of the two). Each segment
--- turns hands_curl_deg * curl about hands_curl_axis (1 pitch, 2 yaw, 3 roll) * hands_curl_sign, applied in the
--- bone's own frame on top of its rest pose (rest captured once after the hand is posed).
-local curls = { [0] = { 0, 0, 0, 0, 0 }, [1] = { 0, 0, 0, 0, 0 } }
-local curl_dirty = false
--- The game's own finger poses (2026-11-27 20:30): bone-local rotations relative to the reference pose, read by
--- tools/animread from the Kerfur's animations (open = givePaper frame 12, fist = idle). Lines
--- "bone ox oy oz ow fx fy fz fw" arrive from the plugin as "votv_game_poses". Curl c slerps open -> fist.
-local game_poses = nil
-pcall(function()
-    uevr.sdk.callbacks.on_lua_event(function(name, data)
-        if name ~= "votv_game_poses" or game_poses ~= nil then return end
-        local gp = {}
-        for line in tostring(data):gmatch("[^\n]+") do
-            local v, bone = {}, line:match("^(%S+)")
-            for n in line:gmatch("%s(%-?[%d%.]+)") do v[#v + 1] = tonumber(n) end
-            if bone and #v == 8 then gp[bone] = { open = { v[1], v[2], v[3], v[4] }, fist = { v[5], v[6], v[7], v[8] } } end
-        end
-        game_poses = gp; st.curl_force = true; curl_dirty = true
-        log("fingers: game poses loaded")
-    end)
-end)
-
-local function slerp(a, b, t)
-    local d = a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4]
-    local s = d < 0 and -1 or 1
-    d = math.abs(d)
-    local wa, wb = 1 - t, t
-    if d < 0.9995 then
-        local th = math.acos(d); local sn = math.sin(th)
-        wa, wb = math.sin((1 - t) * th) / sn, math.sin(t * th) / sn
-    end
-    local q = {}
-    for i = 1, 4 do q[i] = wa * a[i] + wb * s * b[i] end
-    local n = math.sqrt(q[1] ^ 2 + q[2] ^ 2 + q[3] ^ 2 + q[4] ^ 2)
-    for i = 1, 4 do q[i] = q[i] / n end
-    return q
-end
-
-local function quat_to_rot(q)   -- FQuat::Rotator()
-    local x, y, z, w = q[1], q[2], q[3], q[4]
-    local sing = z * x - w * y
-    local yaw = math.deg(math.atan(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
-    if sing < -0.4999995 then
-        return rot(-90, yaw, -yaw - 2 * math.deg(math.atan(x, w)))
-    elseif sing > 0.4999995 then
-        return rot(90, yaw, yaw - 2 * math.deg(math.atan(x, w)))
-    end
-    return rot(math.deg(math.asin(2 * sing)), yaw, math.deg(math.atan(-2 * (w * x + y * z), 1 - 2 * (x * x + y * y))))
-end
-
-pcall(function()
-    uevr.sdk.callbacks.on_lua_event(function(name, data)
-        if name ~= "votv_fingers" then return end
-        local v = {}
-        for n in tostring(data):gmatch("%-?[%d%.]+") do v[#v + 1] = tonumber(n) end
-        if #v >= 10 and not st.manual then
-            for f = 1, 5 do curls[0][f] = v[f]; curls[1][f] = v[5 + f] end
-            curl_dirty = true
-        end
-    end)
-end)
-
-local function finger_chain(side, n)
-    local sfx = side == 1 and "R" or "L"
-    return { string.format("finger_%d_1_%s", n, sfx), string.format("finger_%d_2_%s", n, sfx), string.format("finger_%d_3_%s", n, sfx) }
-end
-
--- Curl axes from the rig itself (2026-11-27, after marks 18:45 looked "run over by a bulldozer"): computed offline
--- from kerfurOmegaV1_Skeleton's reference pose (scratch script geo.py): for every finger joint, axis =
--- cross(bone direction, palm normal), sign chosen so +angle moves the finger toward the palm, expressed in the
--- bone's own frame. Every joint comes out at about local +X for both hands. Offline stick-figure renders of open,
--- fist, point and thumb-rest with these axes looked like a hand. hands_curl_axis=0 uses this table (default);
--- 1/2/3 still force pitch/yaw/roll for experiments.
-local CURL_AXES = {
-    ["finger_1_1_L"] = { 0.986, -0.0, -0.1669 },
-    ["finger_1_1_R"] = { 0.986, -0.0, 0.1669 },
-    ["finger_1_2_L"] = { 0.9993, 0.0, 0.0386 },
-    ["finger_1_2_R"] = { 0.9993, -0.0, -0.0386 },
-    ["finger_1_3_L"] = { 0.9991, 0.0164, 0.0397 },
-    ["finger_1_3_R"] = { 0.9991, -0.0164, -0.0397 },
-    ["finger_2_1_L"] = { 0.9998, 0.0, -0.0198 },
-    ["finger_2_1_R"] = { 0.9998, -0.0, 0.0198 },
-    ["finger_2_2_L"] = { 1.0, -0.0, -0.0009 },
-    ["finger_2_2_R"] = { 1.0, 0.0, 0.0009 },
-    ["finger_2_3_L"] = { 1.0, 0.0028, 0.0012 },
-    ["finger_2_3_R"] = { 1.0, -0.0028, -0.0012 },
-    ["finger_3_1_L"] = { 0.9999, -0.0, -0.0171 },
-    ["finger_3_1_R"] = { 0.9999, 0.0, 0.0171 },
-    ["finger_3_2_L"] = { 1.0, 0.0, -0.0004 },
-    ["finger_3_2_R"] = { 1.0, -0.0, 0.0004 },
-    ["finger_3_3_L"] = { 1.0, -0.0, 0.0014 },
-    ["finger_3_3_R"] = { 1.0, 0.0, -0.0014 },
-    ["finger_4_1_L"] = { 0.9999, 0.0, -0.0167 },
-    ["finger_4_1_R"] = { 0.9999, -0.0, 0.0167 },
-    ["finger_4_2_L"] = { 1.0, 0.0, 0.0039 },
-    ["finger_4_2_R"] = { 1.0, -0.0, -0.0039 },
-    ["finger_4_3_L"] = { 1.0, -0.0088, 0.0003 },
-    ["finger_4_3_R"] = { 1.0, 0.0088, -0.0003 },
-}
-
-local function curl_rot(deg, thumb, bone)
-    local ax = thumb and cfg.hands_thumb_axis or cfg.hands_curl_axis
-    local sign = thumb and cfg.hands_thumb_sign or cfg.hands_curl_sign
-    if ax == 0 and CURL_AXES[bone] then
-        local a = CURL_AXES[bone]
-        return kml:RotatorFromAxisAndAngle(vec(a[1], a[2], a[3]), deg * sign)
-    end
-    local d = deg * sign
-    if ax == 2 then return rot(0, d, 0) elseif ax == 3 then return rot(0, 0, d) end
-    return rot(d, 0, 0)
-end
-
-local function apply_fingers(side)
-    local comp = st.hands[side]
-    if comp == nil or st.hand_bone == nil or st.hand_bone[side] == nil then return end
-    st.finger_rest = st.finger_rest or {}
-    local fmap = { cfg.hands_f_thumb, cfg.hands_f_index, cfg.hands_f_middle, cfg.hands_f_ring }
-    local c = curls[side]
-    local amount = { c[1], c[2], c[3], math.max(c[4], c[5]) }
-    for i = 1, 4 do
-        local chain = finger_chain(side, fmap[i])
-        local key = side .. ":" .. chain[1]
-        local ok, err = pcall(function()
-            local parent = comp:GetParentBone(fname(chain[1]))
-            if st.finger_rest[key] == nil then   -- rest local transforms, once (the hand is already posed)
-                local rest, pt = {}, comp:GetBoneTransformByName(parent, COMP)
-                for k = 1, 3 do   -- from the reference pose: a re-capture after a curl would stack the curl
-                    pcall(function() comp:ResetBoneTransformByName(fname(chain[k])) end)
-                end
-                for k = 1, 3 do
-                    local tk = comp:GetBoneTransformByName(fname(chain[k]), COMP)
-                    rest[k] = kml:MakeRelativeTransform(tk, pt)
-                    pt = tk
-                end
-                st.finger_rest[key] = rest
-            end
-            local rest = st.finger_rest[key]
-            local pt = comp:GetBoneTransformByName(parent, COMP)
-            -- Marks 18:41: with the pitch axis the fingers fanned sideways in the palm plane, so that axis is the
-            -- palm normal; the curl axis is yaw (hands_curl_axis=2). Joint ratios: knuckle 0.8, middle 1.0,
-            -- fingertip 0.67 of the middle joint; a relaxed open hand keeps hands_relax_deg of curl.
-            -- Anatomical curl (research doc "VR hand animation research", 2026-11-27): knuckle (MCP) up to
-            -- hands_mcp deg, middle joint (PIP) up to hands_pip, fingertip (DIP) = hands_dip_ratio * PIP and lagging
-            -- (curl^1.5); the open hand stays relaxed (hands_relax of the way closed); ring+pinky close a little
-            -- earlier and further; fingers converge toward the middle finger as they close (hands_splay deg about
-            -- the palm-normal axis, which is pitch on this rig); the thumb also opposes toward the palm
-            -- (hands_thumb_opp deg on its first joint).
-            local thumb = i == 1
-            local c = amount[i]
-            if game_poses ~= nil and game_poses[chain[1]] ~= nil then
-                for k = 1, 3 do
-                    local g = game_poses[chain[k]]
-                    -- open = the rig's straight reference pose: the givePaper frame fans the fingers into a claw (marks 20:09)
-                    local curlT = kml:MakeTransform(vec(0, 0, 0), quat_to_rot(slerp({ 0, 0, 0, 1 }, g.fist, c)), vec(1, 1, 1))
-                    local newc = kml:ComposeTransforms(kml:ComposeTransforms(curlT, rest[k]), pt)
-                    comp:SetBoneTransformByName(fname(chain[k]), newc, COMP)
-                    pt = newc
-                end
-                return
-            end
-            if i == 4 then c = math.min(1, (c ^ 0.85) * 1.1) end
-            local e = cfg.hands_relax + (1 - cfg.hands_relax) * c                 -- effective closing 0..1
-            local mcp, pip = cfg.hands_mcp * e, cfg.hands_pip * e
-            local dip = cfg.hands_dip_ratio * cfg.hands_pip * (cfg.hands_relax + (1 - cfg.hands_relax) * (c ^ 1.5))
-            local seg = { mcp, pip, dip }
-            local spread = ({ 0, 1, 0, -1 })[i] * cfg.hands_splay * c * (side == 1 and 1 or -1)
-            for k = 1, 3 do
-                local r = curl_rot(seg[k], thumb, chain[k])
-                if k == 1 and spread ~= 0 then r = kml:ComposeRotators(r, rot(spread, 0, 0)) end
-                if k == 1 and thumb and cfg.hands_thumb_opp ~= 0 then r = kml:ComposeRotators(r, rot(cfg.hands_thumb_opp * e, 0, 0)) end
-                local curlT = kml:MakeTransform(vec(0, 0, 0), r, vec(1, 1, 1))
-                local newc = kml:ComposeTransforms(kml:ComposeTransforms(curlT, rest[k]), pt)
-                comp:SetBoneTransformByName(fname(chain[k]), newc, COMP)
-                pt = newc
-            end
-        end)
-        if not ok and not st.finger_err then st.finger_err = true; log("fingers: " .. tostring(err)) end
-    end
-end
-
--- Pose presets per button state (user 19:19). The controls plugin owns them (it reads the buttons and keeps
--- votv_hand_presets.txt); it sends them here as "votv_presets" events, and the panel edits them and saves by
--- logging "PRESETS SAVE ..." (Lua can't write files; the plugin picks the line up within a second and writes the file).
-local PRESET_NAMES = { "open", "trigger", "grip", "fist", "thumb_rest", "thumb_press" }
-local PRESET_LABELS = { "open hand (nothing pressed)", "trigger pulled", "grip held", "grip + trigger (fist)",
-                        "thumb resting on a button", "thumb pressing a button" }
-local presets = {}
-local preset_sel, preview = 1, false
-pcall(function()
-    uevr.sdk.callbacks.on_lua_event(function(name, data)
-        if name ~= "votv_presets" then return end
-        for line in tostring(data):gmatch("[^\n]+") do
-            local k, rest = line:match("^(%w+_?%w*)=(.*)$")
-            if k then
-                local v = {}
-                for n in rest:gmatch("%-?[%d%.]+") do v[#v + 1] = tonumber(n) end
-                if #v == 5 and (not preview or presets[k] == nil) then presets[k] = v end
-            end
-        end
-    end)
-end)
-local function show_preview()
-    local p = presets[PRESET_NAMES[preset_sel]]
-    if p == nil then return end
-    for side = 0, 1 do for f = 1, 5 do curls[side][f] = p[f] end end
-    st.curl_force = true
 end
 
 
@@ -759,15 +542,6 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
         pcall(sync_light)
         pcall(hand_diag, delta)
-        -- Hand-Tuner preview (hands_preview 1..6): show that preset on both hands instead of the buttons
-        if cfg.hands_preview ~= nil and cfg.hands_preview >= 1 then
-            local pz = presets[PRESET_NAMES[math.floor(cfg.hands_preview)]]
-            if pz then
-                st.manual = true
-                for side = 0, 1 do for f = 1, 5 do if curls[side][f] ~= pz[f] then curls[side][f] = pz[f]; st.curl_force = true end end end
-            end
-        elseif st.manual and not preview then st.manual = false end
-        if curl_dirty or st.curl_force then curl_dirty = false; st.curl_force = false; for side = 0, 1 do apply_fingers(side) end end
         if st.torch ~= nil and st.game_light ~= nil then
             local on = cfg.flash_model ~= 0 and st.game_light:IsVisible()
             if on ~= st.torch_vis then st.torch_vis = on; st.torch:SetVisibility(on, false); log("flashlight model " .. (on and "shown" or "hidden")) end
@@ -775,92 +549,5 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
     end)
     if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end
 end)
-
-
-
--- Hand debug panel (user 2026-11-27 19:17: "an ingame debug menu where I could set the hand poses myself", as in
--- the Sims 4 VR mod). Drawn in UEVR's own menu (open it in VR with both stick clicks, or Insert on the keyboard;
--- the panel is under the Lua scripts section). Every slider applies at once. "Manual pose" freezes the fingers on
--- the sliders below instead of buttons/tracking. UEVR 1.05 Lua can't write files, so "Log values" writes all
--- current values to the UEVR log as one line; tell Claude, and they go into scripts/votv_controls.txt.
-local ui_ok = imgui ~= nil and pcall(function()
-    uevr.sdk.callbacks.on_draw_ui(function()
-        local function fslider(label, key, lo, hi, place)
-            local changed, v = imgui.slider_float(label, cfg[key], lo, hi)
-            if changed then cfg[key] = v; if place then cfg._dirty = true else st.curl_force = true end end
-        end
-        local function islider(label, key, lo, hi, place)
-            local changed, v = imgui.slider_int(label, cfg[key], lo, hi)
-            if changed then cfg[key] = v; if place then cfg._dirty = true else st.curl_force = true end end
-        end
-        imgui.text("VOTV hands")
-        local c, v = imgui.checkbox("Manual pose (sliders below drive the fingers)", st.manual == true)
-        if c then st.manual = v; st.curl_force = true end
-        if st.manual then
-            local names = { "thumb", "index", "middle", "ring", "pinky" }
-            for side = 1, 0, -1 do
-                imgui.text(side == 1 and "Right hand" or "Left hand")
-                for f = 1, 5 do
-                    local ch, nv = imgui.slider_float((side == 1 and "R " or "L ") .. names[f], curls[side][f], 0, 1)
-                    if ch then curls[side][f] = nv; st.curl_force = true end
-                end
-            end
-        end
-        imgui.text("Pose presets per button state")
-        local cp, nv = imgui.checkbox("Preview / edit preset (shows it on both hands)", preview)
-        if cp then preview = nv; st.manual = nv; if nv then show_preview() end end
-        local cs, sel = imgui.slider_int("preset", preset_sel, 1, #PRESET_NAMES)
-        if cs then preset_sel = sel; if preview then show_preview() end end
-        imgui.text("  " .. PRESET_LABELS[preset_sel])
-        local p = presets[PRESET_NAMES[preset_sel]]
-        if p ~= nil then
-            local fn = { "thumb", "index", "middle", "ring", "pinky" }
-            for f = 1, 5 do
-                local ch, v2 = imgui.slider_float("preset " .. fn[f], p[f], 0, 1)
-                if ch then p[f] = v2; if preview then show_preview() end end
-            end
-            if imgui.button("Save presets") then
-                local parts = {}
-                for _, n in ipairs(PRESET_NAMES) do
-                    local q = presets[n]
-                    if q then parts[#parts + 1] = string.format("%s=%.2f %.2f %.2f %.2f %.2f", n, q[1], q[2], q[3], q[4], q[5]) end
-                end
-                log("PRESETS SAVE " .. table.concat(parts, ";"))
-            end
-        else
-            imgui.text("  (waiting for the presets from the controls plugin)")
-        end
-        imgui.text("Bend (degrees at full curl)")
-        fslider("knuckle (MCP)", "hands_mcp", 0, 130)
-        fslider("middle joint (PIP)", "hands_pip", 0, 130)
-        fslider("tip / middle ratio (DIP)", "hands_dip_ratio", 0, 1.5)
-        fslider("relaxed open hand", "hands_relax", 0, 0.6)
-        islider("bend direction (+1 / -1)", "hands_curl_sign", -1, 1)
-        islider("thumb bend direction", "hands_thumb_sign", -1, 1)
-        islider("bend axis (0 computed, 1 pitch, 2 yaw, 3 roll)", "hands_curl_axis", 0, 3)
-        islider("thumb axis (0 computed, 1-3)", "hands_thumb_axis", 0, 3)
-        imgui.text("Hand placement")
-        fslider("forward (cm)", "hands_x", -25, 25, true)
-        fslider("sideways (cm)", "hands_y", -25, 25, true)
-        fslider("up (cm)", "hands_z", -25, 25, true)
-        fslider("pitch", "hands_pitch", -180, 180, true)
-        fslider("yaw", "hands_yaw", -180, 180, true)
-        fslider("roll", "hands_roll", -180, 180, true)
-        fslider("right hand turn", "hands_r_yaw", -180, 180, true)
-        fslider("right hand roll", "hands_r_roll", -180, 180, true)
-        fslider("left hand turn", "hands_l_yaw", -180, 180, true)
-        fslider("left hand roll", "hands_l_roll", -180, 180, true)
-        fslider("hand size", "hands_scale", 0.5, 2, true)
-        if imgui.button("Log values") then
-            local keys = {}
-            for k, val in pairs(cfg) do if type(val) == "number" and k:sub(1, 6) == "hands_" then keys[#keys + 1] = k .. "=" .. string.format("%.3f", val) end end
-            table.sort(keys)
-            local pose = ""
-            if st.manual then for side = 0, 1 do for f = 1, 5 do pose = pose .. string.format(" %s%d=%.2f", side == 1 and "R" or "L", f, curls[side][f]) end end end
-            log("PANEL VALUES: " .. table.concat(keys, " ") .. (pose ~= "" and (" | manual pose" .. pose) or ""))
-        end
-    end)
-end)
-log("debug panel " .. (ui_ok and "registered in the UEVR menu" or "not available (UEVR 1.05 scripts have no imgui; use Hand-Tuner.bat on the desktop)"))
 
 log("loaded (idle until the controls plugin is seen)")
