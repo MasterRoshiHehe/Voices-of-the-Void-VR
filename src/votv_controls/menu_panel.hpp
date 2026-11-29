@@ -71,12 +71,12 @@ public:
     std::string last_error;
     std::string font_name, material_name;
 
-    bool ready() const { return alive(quad_) && alive(rt_) && alive(beam_); }
+    bool ready() const { return alive(quad_) && alive(rt_) && alive(beam_) && alive(head_); }
 
     // Creates (or re-creates after a level change) the render targets, materials, quad and beam on the pawn.
     bool ensure(API::UObject* pawn, int beam_hand) {
         if (ready() && pawn == owner_) { if (beam_hand != beam_hand_) attach_beam(beam_hand); return true; }
-        quad_ = beam_ = rt_ = beam_rt_ = mid_ = beam_mid_ = nullptr;
+        quad_ = beam_ = head_ = rt_ = beam_rt_ = mid_ = beam_mid_ = nullptr;
         owner_ = pawn;
         if (pawn == nullptr) return fail("no pawn");
         auto* krl = cdo(L"Class /Script/Engine.KismetRenderingLibrary");
@@ -101,6 +101,11 @@ public:
         if (!mid_ || !beam_mid_) return fail("CreateDynamicMaterialInstance failed");
         quad_ = add_mesh(pawn);
         beam_ = add_mesh(pawn);
+        // Head: a scene component UEVR drives to the HMD (motion controller state hand 2), as votv_hands.lua does for
+        // the flashlight glare. Run 2026-11-29_18-56-46: the stereo view callback's eye data were unusable (eyes
+        // 17.8 m apart, yaw 0), so the panel landed out of sight on every open.
+        head_ = add_mesh(pawn, L"Class /Script/Engine.SceneComponent");
+        if (head_) if (auto* s = API::UObjectHook::get_or_add_motion_controller_state(head_)) { s->set_hand(2); s->set_permanent(true); }
         if (!quad_ || !beam_) return fail("AddComponentByClass(ProceduralMeshComponent) failed");
         for (auto* c : {quad_, beam_}) {
             { Call a(c, L"SetAbsolute"); a.set({L"bNewAbsoluteLocation"}, true); a.set({L"bNewAbsoluteRotation"}, true); a.set({L"bNewAbsoluteScale"}, true); if (c == quad_) a.run(c); }
@@ -154,6 +159,28 @@ public:
     std::string last_place;
 
     // Beam ray (pointing hand) against the panel: u,v from the top-left, distance in cm.
+    // Head location and yaw (deg): the HMD-driven component, or the pawn's game camera if UEVR doesn't move it.
+    bool head(V3& loc, float& yaw, std::string& src) {
+        V3 fwd{};
+        API::UObject* c = nullptr;
+        if (alive(head_)) {
+            V3 a{};
+            handmesh::HandMeshes::vec_call(head_, L"K2_GetComponentLocation", loc);
+            if (alive(owner_) && handmesh::HandMeshes::vec_call(owner_, L"K2_GetActorLocation", a)) {
+                const V3 d = loc - a;
+                if (d.dot(d) > 1.f) { c = head_; src = "HMD component"; }
+            }
+        }
+        if (c == nullptr && alive(owner_)) {
+            auto* pc = owner_->get_property_data<API::UObject*>(L"Camera");
+            if (pc && alive(*pc)) { c = *pc; src = "game camera"; handmesh::HandMeshes::vec_call(c, L"K2_GetComponentLocation", loc); }
+        }
+        if (c == nullptr || !handmesh::HandMeshes::vec_call(c, L"GetForwardVector", fwd)) return false;
+        if (fwd.x * fwd.x + fwd.y * fwd.y < 1e-6f) return false;
+        yaw = std::atan2(fwd.y, fwd.x) * 180.f / 3.14159265f;
+        return true;
+    }
+
     bool beam_location(V3& out) { return alive(beam_) && handmesh::HandMeshes::vec_call(beam_, L"K2_GetComponentLocation", out); }
 
     bool hit(float& u, float& v, float& dist) {
@@ -219,7 +246,7 @@ public:
     float font_px() const { return font_px_; }
 
 private:
-    API::UObject *owner_ = nullptr, *quad_ = nullptr, *beam_ = nullptr, *rt_ = nullptr, *beam_rt_ = nullptr, *mid_ = nullptr, *beam_mid_ = nullptr, *font_ = nullptr;
+    API::UObject *owner_ = nullptr, *quad_ = nullptr, *beam_ = nullptr, *head_ = nullptr, *rt_ = nullptr, *beam_rt_ = nullptr, *mid_ = nullptr, *beam_mid_ = nullptr, *font_ = nullptr;
     bool quad_vis_ = true, beam_vis_ = true;
     int beam_hand_ = -1;
     bool quad_ok_ = false, beam_ok_ = false;
@@ -262,8 +289,8 @@ private:
         back.set({L"ParameterName"}, API::FName(L"BackColor")); back.set({L"Value"}, LC{0.08f, 0.09f, 0.11f, 1}); back.run(mid);
         return mid;
     }
-    API::UObject* add_mesh(API::UObject* pawn) {
-        auto* cls = API::get()->find_uobject<API::UClass>(L"Class /Script/ProceduralMeshComponent.ProceduralMeshComponent");
+    API::UObject* add_mesh(API::UObject* pawn, const wchar_t* cls_name = L"Class /Script/ProceduralMeshComponent.ProceduralMeshComponent") {
+        auto* cls = API::get()->find_uobject<API::UClass>(cls_name);
         if (!cls) return nullptr;
         Call c(pawn, L"AddComponentByClass");
         Xf id{{0, 0, 0, 1}, {0, 0, 0}, 0, {1, 1, 1}, 0};
