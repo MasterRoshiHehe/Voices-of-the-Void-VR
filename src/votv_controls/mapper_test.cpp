@@ -88,6 +88,15 @@ int main() {
         Rec r; r.m.s.left_handed = true; r.step(pad(PAD_LSHOULDER)); r.step(pad());
         check("left-handed swap", r.take(), "+E -E");
     }
+    {   // holster: stick click sends nothing when stick_flashlight is off
+        Rec r; r.m.s.stick_flashlight = false; r.step(pad(PAD_RTHUMB)); r.step(pad());
+        check("r_thumb off with holster", r.take(), "");
+    }
+    {   // holster: left trigger = flashlight (F) while the flashlight is drawn; press-time action is the one released
+        Rec r; PadState p; r.m.trigger_action[0] = "flashlight"; p.lt = 0.9f; r.step(p);
+        r.m.trigger_action[0] = ""; r.step(p); p.lt = 0; r.step(p); p.lt = 0.9f; r.step(p); p.lt = 0; r.step(p);
+        check("trigger override = F, released as F", r.take(), "+F -F +LeftAlt -LeftAlt");
+    }
     {   // Input.ini parsing: rebinding use to F is honoured; modified bindings ignored
         auto b = parse_input_ini("ActionMappings=(ActionName=\"use\",bShift=False,bCtrl=False,bAlt=False,bCmd=False,Key=F)\n"
                                  "ActionMappings=(ActionName=\"Jump\",bShift=True,bCtrl=False,bAlt=False,bCmd=False,Key=J)\n");
