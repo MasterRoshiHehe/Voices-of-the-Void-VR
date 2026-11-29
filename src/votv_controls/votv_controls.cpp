@@ -111,6 +111,13 @@ public:
         double pad_t;
         { std::scoped_lock lk(pad_mtx_); p = pad_; pad_t = pad_t_; }
         trace_right_stick(p);
+        {   // Left menu button (/user/hand/left/input/menu/click, UEVR action "systembutton") as PAD_START even if
+            // UEVR's XInput emulation doesn't report it: no menu press reached the mapper in any run before 2026-11-29.
+            if (sys_action_ == 0) sys_action_ = API::VR::get_action_handle("/actions/default/in/SystemButton");
+            const bool sys = sys_action_ != 0 && API::VR::is_action_active(sys_action_, API::VR::get_left_joystick_source());
+            if (sys != sys_last_) { sys_last_ = sys; if (sys) event(std::string("menu button down (xinput Start ") + ((p.buttons & votv::PAD_START) ? "also set)" : "not set)")); }
+            if (sys) p.buttons |= votv::PAD_START;
+        }
         {   // hand mesh: bind, curl from the controllers, skin (runs whatever blocks the key mapping below)
             const float dt = hand_t_ > 0 ? (float)std::clamp((t - hand_t_) / 1000.0, 0.0, 0.1) : 0.f;
             hand_t_ = t;
@@ -278,6 +285,8 @@ private:
     int turn_method_{0};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
+    UEVR_ActionHandle sys_action_{};
+    bool sys_last_{false};
     bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true}, touch_block_aim_{true}, lookat_missing_logged_{false};
     API::UClass* lock_cls_{nullptr};
     float touch_block_cm_{30};

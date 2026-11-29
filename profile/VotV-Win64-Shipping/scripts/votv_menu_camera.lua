@@ -463,6 +463,38 @@ local function log_menu_geometry(world)
     end
 end
 
+-- HUD / pause menu left shift (2026-11-29): once mainPlayer exists, the game's settings apply its saved
+-- resolution (lib.txt: "r.setRes <ratio.X>x<ratio.Y>f"), 1920x1080 here, while the main menu (and UEVR's UI
+-- render target, 2560x1440) runs at the desktop size. Every gameplay run since 2026-11-27 shows the viewport
+-- going 2560x1440 -> 1920x1080. Slate then fills only the top-left 75 % of UEVR's UI quad. Keep the gameplay
+-- viewport at the main menu's size: vr_ui_res = "auto" (main menu size), "WxH", or "off". Checked every second.
+local menu_res = nil    -- {w, h} seen in the main menu
+local res_logs = 0
+local function keep_ui_res(menu_now)
+    local mode = tostring(setting_str("vr_ui_res", "auto"))
+    if mode == "off" then return end
+    local engine = try(function() return api:get_engine() end, nil)
+    local world = try(function() return engine.GameViewport.World end, nil)
+    local wll = cdo("Class /Script/UMG.WidgetLayoutLibrary")
+    local vs = wll and world and try(function() return wll:GetViewportSize(world) end, nil) or nil
+    if vs == nil or (vs.X or 0) < 1 then return end
+    local w, h = math.floor(vs.X + 0.5), math.floor(vs.Y + 0.5)
+    if menu_now then
+        if menu_res == nil or menu_res[1] ~= w or menu_res[2] ~= h then menu_res = { w, h }; log("ui res: main menu viewport " .. w .. "x" .. h) end
+        return
+    end
+    local tw, th = mode:match("^(%d+)x(%d+)$")
+    tw, th = tonumber(tw), tonumber(th)
+    if tw == nil then if menu_res == nil then return end; tw, th = menu_res[1], menu_res[2] end
+    if w == tw and h == th then return end
+    local ksl = cdo("Class /Script/Engine.KismetSystemLibrary")
+    if ksl == nil then return end
+    local cmd = "r.setRes " .. tw .. "x" .. th   -- no w/f suffix: keeps the game's window mode
+    pcall(function() ksl:ExecuteConsoleCommand(world, cmd, nil) end)
+    res_logs = res_logs + 1
+    if res_logs <= 10 then log("ui res: gameplay viewport " .. w .. "x" .. h .. " -> " .. cmd .. " (vr_ui_res=" .. mode .. ")") end
+end
+
 -- Menu state ---------------------------------------------------------------------------------------------
 local last_world, last_target = nil, nil
 local in_menu = false
@@ -616,6 +648,8 @@ local function tick()
             end
         end
     end
+
+    pcall(keep_ui_res, menu_now)
 
     if setting_num("menu_unconstrain_aspect", 0) == 1 then
         for _, cam in ipairs(all_cameras()) do
