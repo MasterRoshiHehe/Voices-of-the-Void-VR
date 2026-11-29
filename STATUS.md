@@ -573,4 +573,12 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 
 ### 2026-11-29 to-do (user 16:06, not started)
 - Flashlight holster on the body: pull the flashlight out physically; turn it on/off with a button on the controller holding it (replaces the current hotkey).
-- Press keypad buttons with the VR hand: index finger, while the trigger is held.
+- ~~Press keypad buttons with the VR hand: index finger, while the trigger is held.~~ Built 2026-11-29 (feature/finger-touch, below); awaiting headset test.
+
+### 2026-11-29 finger touch: press keypad buttons with the index finger (feature/finger-touch)
+- User 16:37: start hand interaction with the world; first, press keypad buttons with the index finger.
+- Game path read (dumps/blueprints/objects/passwordLock.txt): `lookAt(hit)` sets `num` = index of the hit box in `keys_1` (key_0..9) or `isAcc`/`isDeny`/`isCard` + `num=-1`; `actionOptionIndex` (E) -> ubergraph 0B10 guards `enterFalse`, `gamemode.usesp_light`, `entering`, then `inputNumber(num)` (sound, digit append, 5 digits = check; acc = check; deny = `open(false)`). Key boxes: BoxComponent extent (2,1,2), thin along local Y (face).
+- Plugin (hand_mesh.hpp): trigger >= `touch_point_trig` = pointing pose (index straight, others `touch_point_curl`, thumb `touch_point_thumb`); not while holding the flashlight. Index fingertip vertex (furthest vertex on the index's last bone) -> world via the component's location/axes/scale; sent to Lua every tick (`votv_tip` event).
+- New `votv_touch.lua`: keypads (`passwordLock_C`) within `touch_range` of a pointing tip; tip inside a key box (+`touch_margin`, +`touch_depth` along the face) presses it the way lookAt + actionOptionIndex do (same fields, same three guards, `inputNumber`). One press per entry (`touch_release` hysteresis), `touch_cooldown_ms` per keypad. Haptics off (`touch_haptic=0`). Log `[votv-touch] press key_N on passwordLock_X`.
+- On/off: `touch_on` (whole feature, live) and `touch_point` (pose) in scripts\votv_controls.txt. No VR debug menu exists in the mod yet (the hands debug panel was reverted; UEVR 1.05 gives neither Lua nor plugins a UI), so the toggle is a live setting until that menu is built.
+- Checked offline: Lua syntax + a mock keypad (tip into key_5 presses 5 once, acc presses -1 with isAcc, non-pointing tip does nothing). Plugin not compiled here (MSVC on the PC). Trigger still also sends LMB (`fire`), as before.

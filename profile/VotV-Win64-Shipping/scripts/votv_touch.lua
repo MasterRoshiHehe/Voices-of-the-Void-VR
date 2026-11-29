@@ -1,0 +1,179 @@
+-- VOTV VR: finger touch, step 1 = keypads (UEVR Lua). Hand-interaction thread, 2026-11-29.
+--
+-- User 2026-11-29: "first order of business is that I can actually press the buttons of the keypad with my index
+-- finger" (to-do: index finger, while the trigger is held).
+--
+-- votv_controls.dll (hand_mesh.hpp) puts the PolyOne hand into a pointing pose while the trigger is held and sends
+-- both index fingertips in world space every tick ("votv_tip" Lua event: "<side> <pointing> x y z;" per hand).
+-- This script finds the keypads (passwordLock_C) near a pointing fingertip and presses the key box the tip enters.
+--
+-- How the game presses a key (dumps/blueprints/objects/passwordLock.txt, checked 2026-11-29):
+--   lookAt(player, hit): hit component in keys_1 (= [key_0..key_9]) -> num = its index; else isAcc / isDeny / isCard
+--     from the hit component, num = -1.
+--   actionOptionIndex(...) (E on the keypad) -> ubergraph 0B10: stop if enterFalse, if not gamemode.usesp_light
+--     (no power), or if entering; else inputNumber(num).
+--   inputNumber(num) -> num >= 0: append the digit (5 digits -> check password); else isAcc -> check the password,
+--     isDeny -> open(false). Plays the key sound itself.
+-- So a touch does the same: set num / isAcc / isDeny / isCard as lookAt would, apply the same three guards, then
+-- inputNumber(num). Nothing else of the game is changed; the E/laser path keeps working.
+--
+-- Settings (scripts\votv_controls.txt, live): touch_on (0/1), touch_need_point (1 = only a pointing finger presses),
+-- touch_margin (cm added to each key box side), touch_depth (cm added in front of / behind the key face),
+-- touch_release (cm the tip must leave the box by before the same key can press again), touch_cooldown_ms (per
+-- keypad, between any two presses), touch_range (cm, keypads further than this from the tip are skipped),
+-- touch_haptic (0 = off, the default; comfort rule), touch_log (1 = log every press).
+-- Pose settings are read by the plugin: touch_point, touch_point_trig, touch_point_curl, touch_point_thumb.
+-- Log lines: "[votv-touch]".
+
+local function log(s) pcall(function() uevr.params.functions.log_info("[votv-touch] " .. tostring(s)) end) end
+
+local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0.4, touch_depth = 1.5, touch_release = 0.8,
+              touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1 }
+
+local tips = {}          -- [side] = { p = bool, x, y, z }
+local function parse_cfg(text)
+    for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
+        if cfg[k] ~= nil then
+            local n = tonumber(v)
+            if n ~= nil and cfg[k] ~= n then cfg[k] = n; log("setting " .. k .. "=" .. v) end
+        end
+    end
+end
+local tips_t, clock = -1, 0
+local function parse_tips(text)
+    tips = {}
+    tips_t = clock
+    for side, p, x, y, z in string.gmatch(text, "(%d) (%d) (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+);") do
+        tips[tonumber(side)] = { p = p == "1", x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+    end
+end
+
+pcall(function()
+    uevr.sdk.callbacks.on_lua_event(function(name, data)
+        if name == "votv_cfg" then parse_cfg(tostring(data))
+        elseif name == "votv_tip" then parse_tips(tostring(data)) end
+    end)
+end)
+
+local api = uevr.api
+local KEYS = { "key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_acc", "key_deny" }
+
+local st = { locks = {}, scan_t = -1e9, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
+
+local function lock_class()
+    if st.cls == nil then
+        pcall(function() st.cls = api:find_uobject("BlueprintGeneratedClass /Game/objects/passwordLock.passwordLock_C") end)
+    end
+    return st.cls
+end
+
+local function scan()
+    st.locks = {}
+    local cls = lock_class()
+    if cls == nil then return end   -- class not loaded yet (no keypad in this level)
+    local list = nil
+    pcall(function() list = cls:get_objects_matching(false) end)
+    if list == nil then return end
+    for _, o in ipairs(list) do
+        if UEVR_UObjectHook.exists(o) and not o:get_full_name():find("Default__") then table.insert(st.locks, o) end
+    end
+end
+
+local function dist2(a, b) return (a.X - b.x) ^ 2 + (a.Y - b.y) ^ 2 + (a.Z - b.z) ^ 2 end
+
+-- Tip position in the key box's own frame, in units of the scaled box extent (|v| <= 1 inside on that axis).
+local function in_box(comp, tip, grow_side, grow_depth)
+    local loc = comp:K2_GetComponentLocation()
+    local fx, fy, fz = comp:GetForwardVector(), comp:GetRightVector(), comp:GetUpVector()
+    local sc = comp:K2_GetComponentScale()
+    local e = comp.BoxExtent
+    local dx, dy, dz = tip.x - loc.X, tip.y - loc.Y, tip.z - loc.Z
+    local lx = dx * fx.X + dy * fx.Y + dz * fx.Z
+    local ly = dx * fy.X + dy * fy.Y + dz * fy.Z
+    local lz = dx * fz.X + dy * fz.Y + dz * fz.Z
+    -- key boxes are 4 x 2 x 4 cm (extent 2,1,2): thin along Y, the face direction (dumps, component defaults)
+    local ex, ey, ez = e.X * math.abs(sc.X) + grow_side, e.Y * math.abs(sc.Y) + grow_depth, e.Z * math.abs(sc.Z) + grow_side
+    local inside = math.abs(lx) <= ex and math.abs(ly) <= ey and math.abs(lz) <= ez
+    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2   -- centred-ness, to pick one key if two overlap
+end
+
+local function haptic(side)
+    if cfg.touch_haptic == 0 then return end
+    pcall(function()
+        local vr = uevr.params.vr
+        local src = side == 1 and vr.get_right_joystick_source() or vr.get_left_joystick_source()
+        vr.trigger_haptic_vibration(0, 0.03, 1, 0.5, src)
+    end)
+end
+
+local function press(lock, key, side)
+    local now = st.t * 1000
+    local addr = lock:get_address()
+    if st.last[addr] ~= nil and now - st.last[addr] < cfg.touch_cooldown_ms then return "cooldown" end
+    -- same guards as actionOptionIndex -> ubergraph 0B10
+    if lock.enterFalse then return "enterFalse" end
+    local gm = lock.gamemode
+    if gm ~= nil and not gm.usesp_light then return "no power" end
+    if lock.entering then return "entering" end
+    -- what lookAt(hit on this key) sets
+    local digit = nil
+    for i = 0, 9 do if key == "key_" .. i then digit = i end end
+    lock.isAcc = key == "key_acc"
+    lock.isDeny = key == "key_deny"
+    lock.isCard = false
+    lock.num = digit or -1
+    lock:inputNumber(digit or -1)
+    st.last[addr] = now
+    st.presses = st.presses + 1
+    haptic(side)
+    return nil
+end
+
+local function touch(side, tip)
+    -- still inside the key it pressed? wait until the tip leaves it by touch_release
+    local h = st.held[side]
+    if h ~= nil then
+        local ok, inside = pcall(in_box, h.comp, tip, cfg.touch_margin + cfg.touch_release, cfg.touch_depth + cfg.touch_release)
+        if ok and inside and UEVR_UObjectHook.exists(h.comp) then return end
+        st.held[side] = nil
+    end
+    if cfg.touch_need_point ~= 0 and not tip.p then return end
+    local r2 = cfg.touch_range ^ 2
+    local best = nil
+    for _, lock in ipairs(st.locks) do
+        if UEVR_UObjectHook.exists(lock) and dist2(lock:K2_GetActorLocation(), tip) < r2 then
+            for _, k in ipairs(KEYS) do
+                local comp = lock[k]
+                if comp ~= nil then
+                    local inside, c = in_box(comp, tip, cfg.touch_margin, cfg.touch_depth)
+                    if inside and (best == nil or c < best.c) then best = { lock = lock, key = k, comp = comp, c = c } end
+                end
+            end
+        end
+    end
+    if best == nil then return end
+    st.held[side] = best
+    local why = press(best.lock, best.key, side)
+    if cfg.touch_log ~= 0 then
+        log(string.format("%s %s on %s (%s hand, tip %.1f %.1f %.1f)%s", why and "blocked" or "press", best.key,
+            best.lock:get_fname():to_string(), side == 1 and "right" or "left", tip.x, tip.y, tip.z, why and (": " .. why) or ""))
+    end
+end
+
+uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+    st.t = st.t + delta
+    clock = st.t
+    if cfg.touch_on == 0 then return end
+    if st.t - tips_t > 0.25 then tips = {} end   -- plugin stopped sending (hands gone, touch_on=0 there)
+    local ok, err = pcall(function()
+        if st.t - st.scan_t > 2 then st.scan_t = st.t; scan() end
+        if #st.locks == 0 then return end
+        for side = 0, 1 do
+            local tip = tips[side]
+            if tip ~= nil then touch(side, tip) else st.held[side] = nil end
+        end
+    end)
+    if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end
+end)
+
+log("loaded (keypads; tips come from votv_controls.dll)")

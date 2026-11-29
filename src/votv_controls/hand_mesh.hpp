@@ -71,6 +71,8 @@ struct Hand {
     float curl[5] = {0, 0, 0, 0, 0};  // smoothed 0..1 per finger
     float hold = 0;                   // smoothed 0..1 blend into the flashlight grip
     float mirror = 1;                 // -1 on the left hand (hand space keeps +Y right, so swings flip)
+    int tip = -1;                     // vertex at the index fingertip (finger touch, votv_touch.lua)
+    bool point = false;               // pointing pose active (trigger held, touch_point)
 };
 
 struct HandSettings {
@@ -88,6 +90,11 @@ struct HandSettings {
     int winding = 2;                         // triangle order sent to UE: 0 file, 1 flipped, 2 both (handsp_winding)
     int thumb_src = 0;                       // 0 = UEVR per-hand actions, 1 = XInput bit masks below
     uint16_t thumb_bits_r = 0x5080, thumb_bits_l = 0xA040;  // fallback masks (A|X|RTHUMB, B|Y|LTHUMB)
+    // Finger touch (user 2026-11-29: press keypad buttons with the index finger while the trigger is held):
+    // trigger held = pointing pose (index straight, other fingers and thumb curled). touch_point, touch_point_trig,
+    // touch_point_curl, touch_point_thumb.
+    bool point = true;
+    float point_trig = 0.5f, point_curl = 0.9f, point_thumb = 0.5f;
 };
 
 class HandMeshes {
@@ -133,6 +140,7 @@ public:
             for (auto& v : h.verts) for (int k = 0; k < 4; ++k) if (v.b[k] < 0 || v.b[k] >= (int)h.bones.size()) v.w[k] = 0;
             for (auto t : h.tris) if (t < 0 || t >= (int)h.verts.size()) { status = "bad triangle index"; return false; }
             h.out_p.resize(h.verts.size()); h.out_n.resize(h.verts.size());
+            find_tip(h);
             h.uv.clear();
             for (auto& v : h.verts) { h.uv.push_back(v.u); h.uv.push_back(v.v); }
         }
@@ -171,6 +179,14 @@ public:
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
+            // pointing pose: on at point_trig, off 0.1 below it; not while holding the flashlight
+            const bool point = s.point && !hold && trig >= (h.point ? s.point_trig - 0.1f : s.point_trig);
+            if (point != h.point) { h.point = point; msg += std::string(side ? "right" : "left") + (point ? " hand pointing; " : " hand not pointing; "); }
+            if (point) {
+                target[0] = std::max(target[0], s.point_thumb);
+                target[1] = 0;
+                for (int f = 2; f < 5; ++f) target[f] = std::max(target[f], s.point_curl);
+            }
             const float k = std::min(1.f, dt * s.speed);
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
             h.hold += ((hold ? 1.f : 0.f) - h.hold) * k;
@@ -180,8 +196,59 @@ public:
         return msg;
     }
 
+    // Index fingertip in world space (cm) for votv_touch.lua. pointing = pose on and the index actually straight.
+    // From the component's own location / axes / scale (plain FVector returns, no FTransform layout assumed).
+    bool tip_world(int side, V3& out, bool& pointing) {
+        Hand& h = hands_[side];
+        if (!loaded_ || !s.on || h.comp == nullptr || !h.section || h.tip < 0) return false;
+        pointing = h.point && h.curl[1] < 0.2f;
+        V3 loc, fx, fy, fz, sc;
+        if (!vec_call(h.comp, L"K2_GetComponentLocation", loc) || !vec_call(h.comp, L"GetForwardVector", fx)
+            || !vec_call(h.comp, L"GetRightVector", fy) || !vec_call(h.comp, L"GetUpVector", fz)
+            || !vec_call(h.comp, L"K2_GetComponentScale", sc)) return false;
+        const V3 p = h.out_p[h.tip];
+        out = loc + fx * (p.x * sc.x) + fy * (p.y * sc.y) + fz * (p.z * sc.z);
+        return true;
+    }
+
 private:
     Hand hands_[2];
+
+    static API::UFunction* find_fn(API::UObject* o, const wchar_t* name) {
+        for (API::UStruct* c = o->get_class(); c != nullptr; c = c->get_super()) {
+            auto* fn = c->find_function(name);
+            if (fn != nullptr) return fn;
+        }
+        return nullptr;
+    }
+    static bool vec_call(API::UObject* o, const wchar_t* name, V3& out) {
+        auto* fn = find_fn(o, name);
+        if (fn == nullptr) return false;
+        auto* rp = fn->find_property(L"ReturnValue");
+        if (rp == nullptr) return false;
+        std::vector<uint8_t> buf(std::max(64, fn->get_properties_size()), 0);
+        o->process_event(fn, buf.data());
+        std::memcpy(&out, buf.data() + rp->get_offset(), sizeof(V3));
+        return true;
+    }
+    // Fingertip = the vertex mostly on the index finger's last bone that lies furthest from that bone's head.
+    static void find_tip(Hand& h) {
+        int bone = -1, seg = 0;
+        for (int i = 0; i < (int)h.bones.size(); ++i)
+            if (h.bones[i].finger == 1 && h.bones[i].seg > seg) { seg = h.bones[i].seg; bone = i; }
+        h.tip = -1;
+        if (bone < 0) return;
+        float best = -1;
+        for (int v = 0; v < (int)h.verts.size(); ++v) {
+            const Vert& x = h.verts[v];
+            float w = 0;
+            for (int k = 0; k < 4; ++k) if (x.b[k] == bone) w += x.w[k];
+            if (w < 0.5f) continue;
+            const V3 d = x.p - h.bones[bone].head;
+            const float l = d.dot(d);
+            if (l > best) { best = l; h.tip = v; }
+        }
+    }
     bool last_face_[2] = {false, false};
     const char* face_src_ = "";
     bool actions_tried_ = false;

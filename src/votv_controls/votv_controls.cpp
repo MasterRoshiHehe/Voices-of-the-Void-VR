@@ -116,6 +116,7 @@ public:
             hand_t_ = t;
             auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
             if (!msg.empty()) event("hands: " + msg);
+            send_tips();
         }
         const bool driving = driver_active(t, p);
         if (driving) pad_t = t;
@@ -133,6 +134,20 @@ public:
         mask_for_pointer(p);
         mapper_.update(p, t);
         smooth_turn(p, t);
+    }
+
+    // Finger touch: index fingertips (world cm) to votv_touch.lua every tick, "<side> <pointing> x y z" per hand
+    // separated by ';' (side 0 left, 1 right). Only while touch_on.
+    void send_tips() {
+        if (!touch_on_) return;
+        std::string out;
+        for (int side = 0; side < 2; ++side) {
+            handmesh::V3 w; bool pointing = false;
+            if (!hands_.tip_world(side, w, pointing)) continue;
+            char b[96]; snprintf(b, sizeof b, "%d %d %.2f %.2f %.2f;", side, pointing ? 1 : 0, w.x, w.y, w.z);
+            out += b;
+        }
+        if (!out.empty()) API::get()->dispatch_lua_event("votv_tip", out.c_str());
     }
 
     // Menu laser pointer (main-menu thread's votv_pointer.dll) owns the pointing hand's trigger, stick and A
@@ -206,7 +221,7 @@ private:
     int turn_method_{0};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
-    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true};
+    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true};
     int aim_method_{-1};
     std::string blocked_{"start"};
     fs::file_time_type settings_mtime_{};
@@ -307,6 +322,11 @@ private:
         hs.winding = (int)num("handsp_winding", (float)hs.winding);
         hs.thumb_bits_r = (uint16_t)num("handsp_thumb_bits_r", (float)hs.thumb_bits_r);
         hs.thumb_bits_l = (uint16_t)num("handsp_thumb_bits_l", (float)hs.thumb_bits_l);
+        hs.point = num("touch_point", 1) != 0;
+        hs.point_trig = num("touch_point_trig", hs.point_trig);
+        hs.point_curl = num("touch_point_curl", hs.point_curl);
+        hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
+        touch_on_ = num("touch_on", 1) != 0;
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
         turn_speed_ = num("ctl_turn_speed", turn_speed_);
         turn_deadzone_ = std::clamp(num("ctl_turn_deadzone", turn_deadzone_), 0.f, 0.9f);
