@@ -20,6 +20,7 @@
 
 #include "uevr/Plugin.hpp"
 #include "mapper.hpp"
+#include "hand_mesh.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -67,6 +68,11 @@ public:
         log("start: plugin votv_controls v1, build %s %s, profile dir %s", __DATE__, __TIME__, dir_.string().c_str());
         load_bindings();
         load_settings(true);
+        {   // VR hand mesh (PolyOne hands, hand_mesh.hpp); spawned by votv_hands.lua with hands_style=4
+            std::string mesh = read_file(dir_ / "scripts" / "votv_hand_mesh.txt");
+            if (mesh.empty()) log("hand mesh: scripts\\votv_hand_mesh.txt missing");
+            else { hands_.load(mesh); log("hand mesh: %s", hands_.status.c_str()); }
+        }
 
         mapper_.sink.key = [this](const std::string& key, bool down, const std::string& why) { send_key(key, down, why); };
         mapper_.sink.wheel = [this](int n, const std::string& why) { send_wheel(n, why); };
@@ -105,6 +111,12 @@ public:
         double pad_t;
         { std::scoped_lock lk(pad_mtx_); p = pad_; pad_t = pad_t_; }
         trace_right_stick(p);
+        {   // hand mesh: bind, curl from the controllers, skin (runs whatever blocks the key mapping below)
+            const float dt = hand_t_ > 0 ? (float)std::clamp((t - hand_t_) / 1000.0, 0.0, 0.1) : 0.f;
+            hand_t_ = t;
+            auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
+            if (!msg.empty()) event("hands: " + msg);
+        }
         const bool driving = driver_active(t, p);
         if (driving) pad_t = t;
 
@@ -179,6 +191,8 @@ public:
     }
 
 private:
+    handmesh::HandMeshes hands_;
+    double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
     std::mutex pad_mtx_;
@@ -266,6 +280,14 @@ private:
         s.menu_hold_ms = num("ctl_menu_hold_ms", s.menu_hold_ms);
         s.run_latch = num("ctl_run_latch", 1) != 0;
         zero_pad_ = num("ctl_zero_pad", 1) != 0;
+        auto& hs = hands_.s;
+        hs.on = num("handsp_on", 1) != 0;
+        hs.relax = num("handsp_relax", hs.relax);
+        hs.trig_max = num("handsp_trigger", hs.trig_max);
+        hs.grip_max = num("handsp_grip", hs.grip_max);
+        hs.thumb_press = num("handsp_thumb_press", hs.thumb_press);
+        hs.thumb_grip = num("handsp_thumb_grip", hs.thumb_grip);
+        hs.speed = num("handsp_speed", hs.speed);
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
         turn_speed_ = num("ctl_turn_speed", turn_speed_);
         turn_deadzone_ = std::clamp(num("ctl_turn_deadzone", turn_deadzone_), 0.f, 0.9f);

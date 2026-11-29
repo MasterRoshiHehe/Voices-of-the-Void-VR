@@ -553,3 +553,9 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - `Export-Hand-Mesh.bat` -> scripts/export-hand-mesh.ps1: builds src/handmesh (CUE4Parse glTF export of kerfurOmega_KelSkin) into tools/handmesh, writes hand-mesh/kerfur_hands.glb + vr_hand_poses.zip (gitignored).
 - Skeleton check (dumps/assets/skeleton_bones.txt): hand_R/L, finger_<1..4>_<1..3>_<R|L>, no thumb_* bones; thumb digit unnamed, default guess finger_1.
 - Next: mod reads votv_hand_poses.json (delta per bone in component space, formula in the doc) and picks presets by controller state; not wired yet.
+
+### 2026-11-29 hands: PolyOne VR hands in game (hands revert thread, feature/polyone-hands)
+- User 2026-11-29 14:26: use PolyOne Studio "Free Pack - VR Hands (Rigged)" (CC-BY 4.0, credited in README); must work without Blender.
+- Game can't load a new skeletal mesh without a cooked pak; it ships ProceduralMeshComponent (dumps/lua_types/ProceduralMeshComponent.lua: CreateMeshSection_LinearColor / UpdateMeshSection_LinearColor). votv_hands.lua hands_style=4 spawns one per hand (marker BoundsScale 9000+side, Lua has no other channel to the plugin); votv_controls.dll hand_mesh.hpp builds it from scripts/votv_hand_mesh.txt (833 verts/hand, 16 bones) and CPU-skins it each tick; curls from trigger/grip/face buttons, live handsp_* settings.
+- Checks: converter output bbox and winding/normal agreement 1662/1662; skinning test (g++, stub API) rest error < 0.002 cm, index tip curls towards the palm; hand_mesh.hpp syntax-checked against UEVR 1.05 API.hpp; Lua syntax ok (lupa). Not seen in headset. Texture not applied yet (game arms material); placement defaults handsp_x=-6, roll 90 are guesses.
+- Next: headset check (placement, winding, finger direction); texture via ImportFileAsTexture2D + a textured material; read Blender JSON presets; VR debug menu submenu for hands (MOD MENU RULE).

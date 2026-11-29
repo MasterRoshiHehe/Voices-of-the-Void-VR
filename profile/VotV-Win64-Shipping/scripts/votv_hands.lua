@@ -18,6 +18,7 @@
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hands] " .. tostring(s)) end) end
 
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
+              handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -20 }
 local active = false
 
@@ -357,8 +358,51 @@ local function make_mannequin_hand(pawn, side, mesh)
     return true
 end
 
+
+-- Hands, v6 "PolyOne" style (user 2026-11-29: switch to PolyOne Studio's "Free Pack - VR Hands (Rigged)", CC-BY 4.0,
+-- https://skfb.ly/pMPEH). The game can't load a new skeletal mesh without a cooked pak, but it ships the
+-- ProceduralMeshComponent plugin: one ProceduralMeshComponent per hand on the controller frame, marked by
+-- BoundsScale 9000 + side; votv_controls.dll (hand_mesh.hpp) finds it, builds the mesh from scripts\votv_hand_mesh.txt
+-- and curls the fingers from trigger / grip / face buttons. Mesh origin = wrist, +X fingers, +Z back of the hand.
+-- Live: handsp_x/y/z (cm), handsp_pitch/yaw/roll (deg, yaw and roll mirrored on the left hand), hands_scale,
+-- frame placement as the built hands (hands_x/y/z/pitch/yaw/roll).
+st.poly = {}
+local function place_poly(side)
+    local c = st.poly[side]
+    if c == nil then return end
+    local m = side == 1 and 1 or -1
+    local h = struct("ScriptStruct /Script/Engine.HitResult")
+    pcall(function()
+        c:K2_SetRelativeLocation(vec(cfg.handsp_x, m * cfg.handsp_y, cfg.handsp_z), false, h, false)
+        c:K2_SetRelativeRotation(rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll), false, h, false)
+    end)
+end
+
+local function make_poly_hand(pawn, side)
+    local root = add_comp(pawn, "Class /Script/Engine.SceneComponent")
+    local frame = add_comp(pawn, "Class /Script/Engine.SceneComponent")
+    local c = add_comp(pawn, "Class /Script/ProceduralMeshComponent.ProceduralMeshComponent")
+    if root == nil or frame == nil or c == nil then log("hands: PolyOne: AddComponentByClass failed (ProceduralMeshComponent class " .. tostring(find("Class /Script/ProceduralMeshComponent.ProceduralMeshComponent") ~= nil) .. ")"); return false end
+    st.hand_states[side] = mc_state(root, side)
+    frame:K2_AttachToComponent(root, fname("None"), 0, 0, 0, false)
+    c:K2_AttachToComponent(frame, fname("None"), 0, 0, 0, false)
+    pcall(function() c:SetCollisionEnabled(0) end)
+    pcall(function() c:SetCastShadow(false) end)
+    local mat = nil
+    pcall(function() mat = pawn.arms:GetMaterial(0) end)
+    if mat ~= nil then pcall(function() c:SetMaterial(0, mat) end) end
+    pcall(function() c:SetBoundsScale(9000 + side) end)   -- marker for votv_controls.dll (it resets it to 20)
+    pcall(function() c.BoundsScale = 9000 + side end)
+    st.poly[side] = c
+    st.hands[side] = frame
+    st.calibrated[side] = true
+    place_poly(side)
+    log(string.format("hands: PolyOne %s hand spawned, waiting for votv_controls.dll to build the mesh", side == 1 and "right" or "left"))
+    return true
+end
+
 local function calibrate_hand(side) end   -- v1 leftover, nothing to measure in v2
-local function apply_hand_offsets() for side = 0, 1 do if st.hand_bone and st.hand_bone[side] then pose_hand(side) else pose_built(side) end end end
+local function apply_hand_offsets() for side = 0, 1 do if st.hand_bone and st.hand_bone[side] then pose_hand(side) else pose_built(side); place_poly(side) end end end
 
 -- Run 16:55 (user): "my player body is stuck to my left hand" with only the flashlight attached, so moving the
 -- game's own light_R drags other parts of the player with it. The game's light stays where it is (dark: its
@@ -471,6 +515,7 @@ end
 local function setup(pawn)
     st.pawn = pawn
     st.hands, st.hand_states, st.hand_base, st.calibrated, st.hand_bone = {}, {}, {}, {}, {}
+    st.poly = {}
     st.light, st.light_state, st.torch, st.torch_state, st.torch_vis = nil, nil, nil, nil, nil
     st.game_light, st.light_on, st.light_int = nil, nil, 0
     if not libs() then log("setup: Kismet libraries not found"); return end
@@ -479,6 +524,11 @@ local function setup(pawn)
         -- are posed static meshes, kel3Pose_stand etc., and the player body kel_lmao has 6 bones), but the player
         -- Blueprint references kerfurOmega_KelSkin, a Kel-skinned Kerfur Omega with finger bones, so it's loaded.
         local mm = nil
+        if cfg.hands_style == 4 then
+            local ok = make_poly_hand(pawn, 1) and make_poly_hand(pawn, 0)
+            if ok then apply_hand_offsets(); if cfg.flash_on ~= 0 then make_flashlight(pawn) end; return end
+            log("hands: PolyOne hands failed, falling back to built hands")
+        end
         if cfg.hands_style == 3 then
             mm = find("SkeletalMesh /Game/meshes/kerfurAnthro/sk/kerfurOmega_KelSkin.kerfurOmega_KelSkin")
             log("hands: kerfurOmega_KelSkin in memory: " .. tostring(mm ~= nil))

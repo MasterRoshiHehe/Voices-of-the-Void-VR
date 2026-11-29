@@ -77,5 +77,15 @@ Project notes for contributors (and the AI agents working on this) are in `AGENT
 
 - This repo's own code and docs: [MIT](LICENSE).
 - [UEVR](https://github.com/praydog/UEVR) by praydog is a separate download under its own terms;
-  this repo contains none of its code.
+  this repo contains none of its code. The plugins are built against UEVR's MIT-licensed plugin headers
+  (`uevr/Plugin.hpp`, `API.h`, `API.hpp`), which are not copied into this repo.
+- VR hands: "Free Pack - VR Hands (Rigged)" (https://skfb.ly/pMPEH) by PolyOne Studio is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
+  Converted to `profile/VotV-Win64-Shipping/scripts/votv_hand_mesh.txt` (one mesh per hand, re-skinned
+  for the mod; texture not used yet) by `src/handmesh/polyone_convert.py`.
+- [CUE4Parse](https://github.com/FabianFG/CUE4Parse) (Apache-2.0), fetched from NuGet by `src/handmesh`
+  to export the game's hand mesh locally for the Blender add-on; its output is never committed.
+- Agent workflow kit: [Joe975/vr-modding-with-agents](https://github.com/Joe975/vr-modding-with-agents)
+  (skills in `.agents/` and `.claude/`), under its own licence.
+- [OpenVR SDK](https://github.com/ValveSoftware/openvr) (BSD-3-Clause), optional download for the
+  SteamVR mirror-capture test tool; not included.
 - Voices of the Void is by MrDrNose. No game files or game code are included here.

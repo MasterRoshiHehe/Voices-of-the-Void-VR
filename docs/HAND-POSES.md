@@ -74,3 +74,15 @@ it with Highlight. Other rigs (UE mannequin `index_01_r`, Blender `index.01.R`) 
 - Axis conversion: CUE4Parse writes glTF (UE x, y, z -> glTF x, z, y), Blender's importer turns that Z-up,
   so Blender world = UE component space with Y mirrored. Vectors `(x, -y, z) * 100`, quaternions
   `(-x, y, -z, w)`.
+
+## PolyOne hands (in game, 2026-11-29)
+
+The in-game hands are PolyOne Studio's "Free Pack - VR Hands (Rigged)" (CC-BY 4.0, credits in README).
+`src/handmesh/polyone_convert.py` turns the FBX into `scripts/votv_hand_mesh.txt`; `votv_controls.dll`
+(`hand_mesh.hpp`) builds each hand as a ProceduralMeshComponent that `votv_hands.lua` spawns
+(`hands_style=4`) and skins it every frame. Default poses are built in (no Blender needed): relaxed open hand,
+trigger curls the index, grip curls middle/ring/pinky and half the thumb, A/B/X/Y or stick click press the thumb.
+Tuning in `votv_controls.txt`: `handsp_relax`, `handsp_trigger`, `handsp_grip`, `handsp_thumb_press`,
+`handsp_thumb_grip`, `handsp_speed`; placement `handsp_x/y/z/pitch/yaw/roll`. The Blender add-on auto-maps
+the PolyOne bones (`J_Right_HandIndex1` ...) when you load `Hands VR.fbx`; reading its JSON presets in game is
+still to do.
