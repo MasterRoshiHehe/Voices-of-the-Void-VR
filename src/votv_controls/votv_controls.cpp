@@ -356,13 +356,32 @@ public:
     // the game's drop again at once; layer + B (was offhand) now only opens the menu. While open the menu owns the
     // right stick, A, B, Y and the right trigger (laser click); the left stick still walks.
     void menu_tick(votv::PadState& p, double t) {
-        const bool b = (p.buttons & votv::PAD_B) != 0, y = (p.buttons & votv::PAD_Y) != 0, a = (p.buttons & votv::PAD_A) != 0;
+        // Physical right B from UEVR's per-hand action as well as the pad bit: run 2026-11-29_18-34-17 had left grip
+        // + "x" pressed 14 times and no "b" at all, so with the left grip held the pad may not report right B as B.
+        if (!menu_act_tried_) {
+            menu_act_tried_ = true;
+            act_b_right_ = API::VR::get_action_handle("/actions/default/in/BButtonRight");
+            act_a_right_ = API::VR::get_action_handle("/actions/default/in/AButtonRight");
+        }
+        const bool act_b = act_b_right_ && API::VR::is_action_active_any_joystick(act_b_right_);
+        const bool act_a = act_a_right_ && API::VR::is_action_active_any_joystick(act_a_right_);
+        const bool b = (p.buttons & votv::PAD_B) != 0 || act_b, y = (p.buttons & votv::PAD_Y) != 0, a = (p.buttons & votv::PAD_A) != 0;
+        {   // diagnostics: what a face-button press looks like (pad bits vs UEVR right-hand actions), once per change
+            const uint16_t face = p.buttons & (votv::PAD_A | votv::PAD_B | votv::PAD_X | votv::PAD_Y | votv::PAD_LSHOULDER);
+            const int key = face | (act_a ? 0x10000 : 0) | (act_b ? 0x20000 : 0);
+            if (key != face_log_ && (face & ~votv::PAD_LSHOULDER || act_a || act_b)) {
+                char fb[128]; snprintf(fb, sizeof fb, "menu: buttons pad A%d B%d X%d Y%d Lgrip%d, uevr right A%d B%d",
+                    !!(face & votv::PAD_A), !!(face & votv::PAD_B), !!(face & votv::PAD_X), !!(face & votv::PAD_Y), !!(face & votv::PAD_LSHOULDER), act_a, act_b);
+                event(fb);
+            }
+            face_log_ = key;
+        }
         if (!menu_.is_open()) {
             const bool grip = (p.buttons & votv::PAD_LSHOULDER) != 0;
             if (b && !b_was_ && grip) { b_used_ = true; menu_open(t); }
             if (!b) b_used_ = false;
             b_was_ = b;
-            if (b_used_) p.buttons &= ~votv::PAD_B;   // the opening (or closing) B press never reaches the game
+            if (b_used_) p.buttons &= ~(act_b ? (votv::PAD_B | votv::PAD_X) : votv::PAD_B);   // the opening (or closing) B press never reaches the game
             if (!menu_.is_open()) { menu_save_if_due(t); return; }
         } else {
             if (b && !b_was_) b_used_ = false;
@@ -547,6 +566,9 @@ private:
     float eye_yaw_[2]{};
     double laser_log_t_{0};
     double head_t_{-1e9}, menu_save_due_{0};
+    bool menu_act_tried_{false};
+    UEVR_ActionHandle act_b_right_{}, act_a_right_{};
+    int face_log_{0};
     bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
