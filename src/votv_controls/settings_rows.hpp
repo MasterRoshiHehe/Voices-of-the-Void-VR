@@ -55,11 +55,11 @@ inline void build_rows(Menu& m) {
     // ---- hands (votv_hands.lua frame offsets; PolyOne mesh offsets)
     page("hands", "Hand placement", "main");
     tog("hands", "Show hands", "hands_show", 1, "Off hides the VR hands.");
-    cm("hands", "Forward / back", "hands_x", -8, "More moves both hands forward along the controllers, less pulls them back.");
-    cm("hands", "Out / in", "hands_y", 2, "More moves both hands outwards (away from each other), less inwards.");
-    cm("hands", "Up / down", "hands_z", 0, "More moves both hands up, less down.");
+    cm("hands", "Forward / back", "hands_x", 3, "More moves both hands forward along the controllers, less pulls them back.");
+    cm("hands", "Out / in", "hands_y", 3, "More moves both hands outwards (away from each other), less inwards.");
+    cm("hands", "Up / down", "hands_z", 1.5, "More moves both hands up, less down.");
     num("hands", "Size", "hands_scale", 0.88f, 0.5f, 1.5f, 0.01f, "%.0f %%", "Bigger or smaller hands. 100 % is the model's own size.", 100);
-    cm("hands", "Mesh forward / back", "handsp_x", -6, "Fine offset of the hand model inside the hand frame (forward / back). Mostly for lining up the grip.");
+    cm("hands", "Mesh forward / back", "handsp_x", -8, "Fine offset of the hand model inside the hand frame (forward / back). Mostly for lining up the grip.");
     cm("hands", "Mesh out / in", "handsp_y", 0, "Fine offset of the hand model inside the hand frame (outwards / inwards).");
     cm("hands", "Mesh up / down", "handsp_z", 0, "Fine offset of the hand model inside the hand frame (up / down).");
 
@@ -91,8 +91,8 @@ inline void build_rows(Menu& m) {
     page("point", "Pointing", "poses");
     tog("point", "Pointing pose", "touch_point", 1, "On: grip held with the trigger released points the index finger.");
     pct("point", "Trigger limit", "touch_point_trig", 0.3f, "Trigger pulled past this ends the pointing pose (fist).");
-    pct("point", "Other fingers curl", "touch_point_curl", 0.9f, "How curled the middle, ring and pinky fingers are while pointing.");
-    pct("point", "Thumb curl", "touch_point_thumb", 0.5f, "How curled the thumb is while pointing.");
+    pct("point", "Other fingers curl", "touch_point_curl", 0.98f, "How curled the middle, ring and pinky fingers are while pointing.");
+    pct("point", "Thumb curl", "touch_point_thumb", 0.72f, "How curled the thumb is while pointing.");
 
     page("hold_thumb", "Grip: thumb", "poses");
     deg("hold_thumb", "Thumb base", "handsp_hold_thumb", 0, "Thumb base joint bend while holding the flashlight.", 0);
@@ -139,19 +139,28 @@ inline void build_rows(Menu& m) {
     choice("flash", "Hand", "flash_hand", 0, {"Left", "Right"}, "Which hand holds the flashlight.");
     tog("flash", "Show the flashlight", "flash_model", 1, "Shows the game's flashlight model in your hand while the light is on.");
     tog("flash", "Hand grips it", "flash_hold", 1, "On: the hand closes around the flashlight (grip pose).");
-    cm("flash", "Grip forward / back", "flash_hold_x", 9, "Moves the held flashlight forward or back in the hand.");
-    cm("flash", "Grip out / in", "flash_hold_y", 0, "Moves the held flashlight outwards or inwards in the hand.");
-    cm("flash", "Grip up / down", "flash_hold_z", 2, "Moves the held flashlight up or down in the hand.");
-    deg("flash", "Grip tilt", "flash_hold_tilt", 20, "Tips the held flashlight forward (more) or back (less).");
+    link("flash", "Held flashlight", "flashheld", "Where the flashlight sits in your hand and how it is turned.");
     link("flash", "Body holster", "holster", "Where the flashlight hangs on your body, and how close the hand must be to grab it.");
     link("flash", "Light, glow and glare", "flashfx", "Brightness, the glowing lens, and being blinded by your own light.");
+
+    page("flashheld", "Held flashlight", "flash");
+    cm("flashheld", "Forward / back", "flash_hold_x", -11, "Moves the held flashlight forward or back in the hand.");
+    cm("flashheld", "Out / in", "flash_hold_y", -1.5f, "Moves the held flashlight outwards or inwards in the hand.");
+    cm("flashheld", "Up / down", "flash_hold_z", -0.5f, "Moves the held flashlight up or down in the hand.");
+    deg("flashheld", "Grip tilt", "flash_hold_tilt", 20, "Tips the barrel across the palm (hand and flashlight together, as in a real power grip).");
+    deg("flashheld", "Aim up / down", "flash_hold_pitch", 0, "Turns the flashlight (and its beam) up or down in the hand.");
+    deg("flashheld", "Aim left / right", "flash_hold_yaw", 0, "Turns the flashlight (and its beam) left or right in the hand (mirrored for the left hand).");
+    deg("flashheld", "Roll", "flash_hold_roll", 0, "Rolls the flashlight around its own barrel.");
+    num("flashheld", "Beam start", "flash_hold_beam", 19, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
 
     page("holster", "Body holster", "flash");
     tog("holster", "Holster", "flash_holster", 1, "On: grab the flashlight from your body with the grip and put it back there. Off: it is always in the hand.");
     cm("holster", "Forward / back", "flash_holster_x", 12, "Holster position ahead of your head (in your body's facing direction).");
-    cm("holster", "Right / left", "flash_holster_y", -20, "More moves the holster to your right, less to your left.");
+    cm("holster", "Right / left", "flash_holster_y", -8, "More moves the holster to your right, less to your left.");
     num("holster", "Down", "flash_holster_z", -55, -100, 20, 1, "%.0f cm", "Holster height relative to your head (more negative = lower).");
     deg("holster", "Hang angle", "flash_holster_pitch", -75, "How the stowed flashlight is tipped (beam pitch).");
+    deg("holster", "Hang turn", "flash_holster_yaw", 0, "Turns the stowed flashlight left or right.");
+    deg("holster", "Hang roll", "flash_holster_roll", 0, "Rolls the stowed flashlight around its barrel.");
     num("holster", "Grab distance", "flash_holster_r", 15, 3, 40, 1, "%.0f cm", "How close the hand must be to the holster for the grip to grab or stow it.");
     num("holster", "Body turn follow", "flash_holster_follow", 45, 0, 120, 5, "%.0f deg", "The holster turns with you once your head turns further than this from your body.");
     pct("holster", "Body turn settle", "flash_holster_settle", 0.5f, "How fast the holster settles back in front of your body while you look ahead (per second).");
@@ -159,14 +168,13 @@ inline void build_rows(Menu& m) {
 
     page("flashfx", "Light, glow and glare", "flash");
     num("flashfx", "Brightness", "flash_intensity", 500, 50, 5000, 50, "%.0f", "Light strength of the hand-held flashlight.");
-    num("flashfx", "Beam start", "flash_hold_beam", 18.3f, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
     tog("flashfx", "Lit lens", "flash_lit", 1, "On: the lens looks lit while the light is on (the game's own lit flashlight material).");
     tog("flashfx", "Lens glow", "flash_glow", 1, "A small light just ahead of the lens, so your hand and close things catch light.");
     num("flashfx", "Glow strength", "flash_glow_int", 150, 0, 2000, 10, "%.0f", "Strength of the lens glow light.");
     num("flashfx", "Glow radius", "flash_glow_radius", 30, 5, 200, 5, "%.0f cm", "How far the lens glow reaches.");
     tog("flashfx", "Self glare", "flash_blind", 1, "On: shining the flashlight into your own face blinds you for a moment.");
     num("flashfx", "Glare strength", "flash_blind_ev", 5, 0, 10, 0.5f, "%.1f stops", "How much brighter the view gets at full glare.");
-    num("flashfx", "Glare cone", "flash_blind_cone", 15, 2, 60, 1, "%.0f deg", "How directly the beam must point at your eyes to glare.");
+    num("flashfx", "Glare cone", "flash_blind_cone", 12, 2, 60, 1, "%.0f deg", "How directly the beam must point at your eyes to glare.");
     num("flashfx", "Glare distance", "flash_blind_dist", 250, 20, 1000, 10, "%.0f cm", "Glare only when the flashlight is closer than this.");
 
     // ---- finger touch mod (votv_touch.lua + this plugin)
@@ -186,23 +194,38 @@ inline void build_rows(Menu& m) {
     // ---- typing hands mod (typing.hpp + votv_typing.lua)
     page("typing", "Typing hands", "main");
     tog("typing", "Typing hands", "typing_on", 1, "Put both controllers down at a computer and the VR hands move onto its keyboard and type what you type. Off: hands stay on the controllers.");
+    tog("typing", "Hold typing pose", "typing_hold", 0, "On: at a computer the hands stay on the keyboard even while you hold the controllers, so you can tune them here. Turn off when done.");
     tog("typing", "Only at computers", "typing_need_computer", 1, "On: only while the game holds your view on a screen. Off: anywhere (the hands still need a computer nearby).");
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
-    cm("typing", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
-    cm("typing", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
-    num("typing", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
-    num("typing", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
-    tog("typing", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
-    tog("typing", "Hold typing pose", "typing_hold", 0, "On: at a computer the hands stay on the keyboard even while you hold the controllers, so you can tune them here. Turn off when done.");
-    link("typing", "Desks without a keyboard", "typing_view", "Where the hands go at desks with no separate keyboard, like the signal desk.");
-    page("typing_view", "Desks without a keyboard", "typing");
-    cm("typing_view", "Forward", "typing_view_fwd", 42, "How far in front of your headset the fingertips sit. More moves the hands away from you.").max = 80;
-    cm("typing_view", "Down", "typing_view_down", 36, "How far below your headset the fingertips sit. More moves the hands down.").max = 80;
-    num("typing_view", "Apart", "typing_view_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
+    link("typing", "Position: desks without a keyboard", "typing_view", "Where the hands sit at desks with no separate keyboard, like the signal desk.");
+    link("typing", "Position: computer keyboards", "typing_kb", "Where the hands sit on a separate in-game keyboard, and how its keys are laid out.");
+    link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");
+    link("typing", "Fingers", "typing_fingers", "How the fingers move when you type.");
+
+    page("typing_view", "Position: desks without a keyboard", "typing");
+    cm("typing_view", "Forward", "typing_desk_fwd", 72, "How far in front of you the fingertips sit (measured from where the game puts your view). More moves the hands away.").max = 120;
+    cm("typing_view", "Down", "typing_desk_down", 55, "How far below your view the fingertips sit. More moves the hands down.").max = 120;
+    num("typing_view", "Apart", "typing_desk_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
     num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
-    num("typing_view", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
-    tog("typing_view", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
+
+    page("typing_kb", "Position: computer keyboards", "typing");
+    cm("typing_kb", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
+    cm("typing_kb", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
+    num("typing_kb", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    num("typing_kb", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
+    tog("typing_kb", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
+
+    page("typing_rot", "Rotation", "typing");
+    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", 12, "More tips the fingers down towards the keys, less levels the hands.");
+    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", 8, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
+    deg("typing_rot", "Tilt (roll)", "typing_roll", 12, "More raises the thumb side of both hands, less lays the hands flat.");
+
+    page("typing_fingers", "Fingers", "typing");
+    num("typing_fingers", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
+    num("typing_fingers", "Press time", "typing_press_ms", 120, 40, 400, 10, "%.0f ms", "How long a finger stays down per key press.");
+    num("typing_fingers", "Hand slide", "typing_follow", 1, 0, 1, 0.05f, "%.0f %%", "How far a hand slides towards a key away from the home row. 100 %: the finger lands on the key.", 100);
+    tog("typing_fingers", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

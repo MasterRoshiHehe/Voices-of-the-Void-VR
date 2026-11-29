@@ -7,7 +7,7 @@
 //
 // Files in UEVR's profile folder (persistent dir):
 //   scripts\votv_controls.txt   live settings, re-read when changed (key=value, see load_settings)
-//   votv_controls_user.txt      the in-headset menu's values (hold B); win over the shipped file, survive runs
+//   votv_controls_user.txt      the in-headset menu's values (left grip + B); win over the shipped file, survive runs
 //   votv_controls_defaults.txt  every current value, written by the menu's Developer > Save as defaults
 //   votv_controls_trace.txt     every sent key/wheel/recentre/release with ms timestamps
 //   votv_driver.txt             test driver mailbox (scripted controller states; see run_driver_file)
@@ -196,15 +196,15 @@ public:
     // (Lua draws or stows). While a hand holds it, that hand's trigger sends the game's flashlight key (tap = on/off,
     // hold = beam mode, exactly as the keyboard F in mainPlayer_C), instead of its normal action.
     void holster_input(votv::PadState& p) {
-        mapper_.trigger_action[0].clear(); mapper_.trigger_action[1].clear();
+        mapper_.stick_flash[0] = mapper_.stick_flash[1] = false;
         if (!flash_holster_) { holster_masked_[0] = holster_masked_[1] = false; return; }
         const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
         for (int side = 0; side < 2; ++side) {
             const int f = hands_.flag(side);
             const bool holding = f == 21 || f == 23, at_holster = f == 22 || f == 23;
             const int logical = mapper_.s.left_handed ? 1 - side : side;
-            if (holding) mapper_.trigger_action[logical] = "flashlight";
-            if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its trigger = flashlight" : " hand let go")); }
+            if (holding) mapper_.stick_flash[logical] = true;   // was the trigger (user 2026-11-29 18:36: stick click instead)
+            if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its stick click = flashlight" : " hand let go")); }
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !holster_grip_was_[side]) {
                 holster_masked_[side] = at_holster;
@@ -632,9 +632,12 @@ public:
             if (down == key_down_[k.vk]) continue;
             key_down_[k.vk] = down;
             if (!down) continue;
-            hands_.press(k.side, k.finger, t);
-            float hc, hr; typing::home(k.side, k.finger, hc, hr);
-            char b[96]; snprintf(b, sizeof b, "key %d %d %.2f %.2f", k.side, k.finger, k.col - hc, k.row - hr);
+            // touch typing: the space bar goes to the thumb of the hand that did not type the previous key
+            const int side = k.vk == 0x20 ? 1 - last_type_side_ : k.side;
+            if (k.vk != 0x20) last_type_side_ = k.side;
+            hands_.press(side, k.finger, t);
+            float hc, hr; typing::home(side, k.finger, hc, hr);
+            char b[96]; snprintf(b, sizeof b, "key %d %d %.2f %.2f", side, k.finger, k.col - hc, k.row - hr);
             API::get()->dispatch_lua_event("votv_type", b);
             if (typing_log_) event(std::string("typing key ") + std::to_string(k.vk) + " " + b);
         }
@@ -645,6 +648,7 @@ private:
     bool key_down_[256]{};
     double tip_sent_t_{0};
     bool typing_log_{false};
+    int last_type_side_{0};
     vmenu::Menu menu_;
     vpanel::Panel panel_;
     headpose::HeadPose head_;
