@@ -80,5 +80,8 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
+# In-headset debug marks (screenshots + state JSON from votv_marks.dll)
+marks/
+
 # VR hand mesh exported from the game for Blender (Export-Hand-Mesh.bat) and the add-on zip
 hand-mesh/
