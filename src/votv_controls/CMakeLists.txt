@@ -13,6 +13,7 @@ target_compile_definitions(votv_controls PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(votv_controls PRIVATE user32)
 
 add_executable(mapper_test mapper_test.cpp)
+add_executable(typing_test typing_test.cpp)
 
 # In-headset settings menu logic (no UEVR): rows/pages table, navigation, user override file.
 add_executable(settings_menu_test settings_menu_test.cpp)
