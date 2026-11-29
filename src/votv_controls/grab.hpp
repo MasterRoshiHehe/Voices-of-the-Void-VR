@@ -171,6 +171,13 @@ struct Settings {
     float pull_s = 0.45f;         // pull_time_s: flight time to the hand
     bool grip_spot = true;        // grab_grip: hold props by their grip spot (handle / where the hand took them)
     std::string handles = "prop_container_suitcase_C";   // grab_handles: classes held by the bar on top
+    // held object adjust, all objects, live (user 2026-11-29: "let me adjust the position and orientation of the
+    // object as well as my hand when holding it ... a global setting"): offset in the hand frame (cm: forward along
+    // the fingers, right, up = back of the hand), turn (deg) in the hand frame, hand pose while holding.
+    float obj_off[3] = {0, 0, 0};   // grab_obj_x/y/z
+    float obj_rot[3] = {0, 0, 0};   // grab_obj_pitch/yaw/roll
+    int hand_pose = 0;              // grab_hand_pose: 0 auto (size curl, fist on handles), 1 fist, 2 curl below
+    float hand_curl = 0.8f;         // grab_hand_curl
     float handle_depth = 2;       // grab_handle_depth: bar centre below the top of the bounds (cm)
     bool far_carry = false;       // grab_far_carry: 1 = old far carry (the game's floating hold) when the pull is off
     bool haptic = true;           // grab_haptic

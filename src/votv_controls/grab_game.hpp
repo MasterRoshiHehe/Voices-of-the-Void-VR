@@ -132,7 +132,9 @@ public:
         if (!o.hold) grip_.on = grip_.on && in.grabbing;
         aim(o.aim, palm, hd, have_head, locked ? &lock_s : nullptr, &lock_t);
         float curl[5];
-        if (o.pose == grab::Pose::Grab && grip_.on && grip_.handle) { for (float& c : curl) c = 1.f; hands.set_override(use_side, true, curl, true); }
+        const int hp = m.s.hand_pose;
+        if (o.pose == grab::Pose::Grab && hp == 2) { for (float& c : curl) c = m.s.hand_curl; curl[0] = m.s.hand_curl * 0.8f; hands.set_override(use_side, true, curl); }
+        else if (o.pose == grab::Pose::Grab && (hp == 1 || (grip_.on && grip_.handle))) { for (float& c : curl) c = 1.f; hands.set_override(use_side, true, curl, true); }
         else if (o.pose == grab::Pose::Grab) { for (float& c : curl) c = curl_; curl[0] = curl_ * 0.8f; hands.set_override(use_side, true, curl); }
         else if (o.pose == grab::Pose::Open) { for (float& c : curl) c = 0.05f; hands.set_override(use_side, true, curl); }
         else hands.set_override(use_side, false, nullptr);
@@ -399,12 +401,18 @@ private:
         if (!grip_.on) return false;
         V3 G = palm;
         if (grip_.handle && !hands.mesh_world(side, V3{grab::kBarX, 0, grab::kBarZ}, G)) return false;
-        const grab::V t = grab::hold_target(gv(G), grab::M{gv(fx), gv(fy), gv(fz)}, rel_, grip_.com, grip_.spot);
+        const grab::M H{gv(fx), gv(fy), gv(fz)};
+        const grab::V Gp = grab::add(gv(G), grab::mv(H, {m.s.obj_off[0], m.s.obj_off[1], m.s.obj_off[2]}));
+        const grab::V t = grab::hold_target(Gp, adjusted(H), rel_, grip_.com, grip_.spot);
         T = V3{t.x, t.y, t.z};
         return true;
     }
+    // The hand frame turned by the held-object adjust (grab_obj_pitch/yaw/roll).
+    grab::M adjusted(const grab::M& hand) const {
+        return grab::mm(hand, grab::from_rot({m.s.obj_rot[0], m.s.obj_rot[1], m.s.obj_rot[2]}));
+    }
     void turn_with_hand(API::UObject* pawn, V3 fx, V3 fy, V3 fz) {
-        const grab::Rot r = grab::to_rot(grab::mm(grab::M{gv(fx), gv(fy), gv(fz)}, rel_));
+        const grab::Rot r = grab::to_rot(grab::mm(adjusted(grab::M{gv(fx), gv(fy), gv(fz)}), rel_));
         API::UObject* gr = obj_prop(pawn, L"grabrot");
         if (alive(gr)) {
             Call c(gr, L"K2_SetWorldRotation");

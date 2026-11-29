@@ -89,6 +89,9 @@ One entry per broad workaround; link longer evidence rather than copying logs he
   Other props: GetClosestPointOnCollision(palm) at take/catch = held where taken. Hold: COM target = spot at the hand,
   sent as a votv_aim lock (head side -> target) + grabLen, because the game's carry target is camera manager + fwd x grabLen.
 - Issues: handle assumed at +Z (COMNudge -25 Z = heavy bottom); bar pose fitted to the 3.2 cm flashlight barrel.
+- Then (user test): suitcase upright under a palm-down hand (its bar is the pulled-out trolley handle). Menu page
+  Hand pickup > Held object: grab_obj_x/y/z (cm, hand frame), grab_obj_pitch/yaw/roll, grab_hand_pose (0 auto, 1 fist,
+  2 grab_hand_curl), all objects, live. Old far carry row moved to the Pull page (grab page row limit 11).
 
 ### 2026-11-29 Claude (hand-pickup thread): hand pickup + Alyx-style pull (feature/hand-pickup), not run in game
 
@@ -107,6 +110,10 @@ One entry per broad workaround; link longer evidence rather than copying logs he
   stick up/down hold distance; hold-E action menu on loose props needs left grip + right grip; far props no longer float
   (old carry: grab_far_carry=1 with pull off). Unknown until tested: whether a held prop collides with the player capsule.
 - Next: user test via Play-VOTV-VR.bat; tune grab_hold_cm/reach; equip-on-catch into holsters needs the holster slots.
+### 2026-11-29 Claude (typing-hands thread): typing hands use key positions measured from the game meshes (not run in game)
+
+- User 19:43: "can't you read the position of the keyboards in the meshes". Exported newnewdesk, newpc_pc_keyboard, pcparts_keyboard with tools\handmesh (hand-mesh\desk_export, gitignored), clustered key tops: newpc keyboard 106 modelled keys (pitch 2.773, 10 deg); signal desk has two keyboards in its coords panel section (in front of screen_download and screen_coords, pitch 3.07, 14 deg, no F row; coords one has a keypad). Layouts in votv_typing.lua LAYOUTS (component-local); nearest home row within typing_range of the view wins; bounds layout stays for other keyboards (pcparts: keys are texture only), headset/origin spot as the fallback.
+- Keyboard offsets renamed typing_kb_x/y/height (run 19:23 user values typing_x=28 came from the desk fallback). New switch typing_measured.
 
 ### 2026-11-29 Claude (inventory-pointer thread): menu laser also drives the inventory on UEVR's UI layer (not run in game)
 
@@ -116,6 +123,14 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 - Geometry/mapping: UEVR's fixed UI quad at the live standing origin (UI_FollowView false in gameplay). UV -> UI target pixel (target size from the UI render target, logged) -> client pixel 1:1 from the top-left (`ptr_ui_top_left=1`, default; 0 = stretched); hits outside the drawn 1920x1080 part count as off screen. Per-second log adds UI target size and "UI layer <class>". pointer_test ALL PASS (6 new mapping cases, with and without the mismatch), mapper_test VERDICT PASS.
 - Cursor visibility: the OS cursor isn't in UEVR's UI layer, so (a) the red D3D dot into UEVR's UI target now gets a typed RTV (the target is B8G8R8A8_TYPELESS, fmt 90; every earlier run logged `rtv FAILED`), scene-target dot skipped on the UI layer; (b) votv_menu_camera.lua's green UMG dot also attaches to a visible ui_FreeLayoutInventory_C in gameplay.
 - Live keys (scripts\votv_pointer.txt): `ptr_ui_screens` (1), `ptr_ui_top_left` (1), `ptr_ui_classes`.
+
+### 2026-11-29 Claude (typing-hands thread): typing no longer ends on controller movement (run 2026-11-29_20-07-40)
+- Report: hands "work for a bit and then they just kinda snaps out of my view". Log: both typing sessions ended ~4.3-4.6 s after
+  "typing on" (signal desk, coords layout) with no input logged, i.e. the typing_wake_cm movement check fired while the controllers lay
+  on the desk. Likely cause (not yet proven): the Quest switches to hand tracking a few seconds after the controllers go still, and the
+  controller pose jumps to the real hands.
+- Change: movement ends typing only with `typing_wake_move=1` (default 0, menu row "Moving ends typing"); lost poses no longer end it;
+  any button/trigger/stick, the menu or leaving the computer still do. "typing off" now logs why plus how far each controller moved.
 
 ### 2026-11-29 Claude (typing-hands thread): VR hands type on the in-game keyboard while the controllers lie still (not run in game)
 
