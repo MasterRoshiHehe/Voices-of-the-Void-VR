@@ -73,6 +73,9 @@ struct Hand {
     float mirror = 1;                 // -1 on the left hand (hand space keeps +Y right, so swings flip)
     int tip = -1;                     // vertex at the index fingertip (finger touch, votv_touch.lua)
     bool point = false;               // pointing pose active (trigger held, touch_point)
+    bool ovr_on = false;              // pose set by the hand pickup (grab_game.hpp): holding a prop / catching
+    float ovr[5] = {0, 0, 0, 0, 0};
+    bool ovr_bar = false;             // with ovr_on: the flashlight power grip (holding a prop by its handle)
     double press_until[5] = {0, 0, 0, 0, 0};  // typing: finger pressing a key until this time (ms)
 };
 
@@ -223,18 +226,19 @@ public:
             float target[5];
             auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
             // 20 free, 21 holding the flashlight, 22/23 = same with the hand at the flashlight holster (votv_hands.lua)
-            const bool hold = !typing && bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f);
+            const bool hold = !typing && ((bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f)) || (h.ovr_on && h.ovr_bar));
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
             // pointing pose: grip held, trigger below point_trig (0.05 hysteresis); not while holding the flashlight
-            const bool point = s.point && !hold && !typing && grip > 0.5f && trig < (h.point ? s.point_trig + 0.05f : s.point_trig);
+            const bool point = s.point && !hold && !typing && !h.ovr_on && grip > 0.5f && trig < (h.point ? s.point_trig + 0.05f : s.point_trig);
             if (point != h.point) { h.point = point; msg += std::string(side ? "right" : "left") + (point ? " hand pointing; " : " hand not pointing; "); }
             if (point) {
                 target[0] = std::max(target[0], s.point_thumb);
                 target[1] = 0;
                 for (int f = 2; f < 5; ++f) target[f] = std::max(target[f], s.point_curl);
             }
+            if (h.ovr_on && !typing) for (int f = 0; f < 5; ++f) target[f] = h.ovr[f];
             if (typing) for (int f = 0; f < 5; ++f) target[f] = h.press_until[f] > t_ms ? s.type_press : s.type_curl[f];
             const float k = std::min(1.f, dt * (typing ? s.type_speed : s.speed));
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
@@ -253,6 +257,46 @@ public:
         if (bs == nullptr || *bs < 19.5f || *bs > 23.5f) return -1;
         return (int)std::lround(*bs);
     }
+
+    // Hand pickup (grab_game.hpp): curl per finger (thumb..pinky) while a prop is held; off = buttons drive it again.
+    // bar: the flashlight power grip instead (a handle, grab.hpp kBarX/kBarZ).
+    void set_override(int side, bool on, const float* curl, bool bar = false) {
+        Hand& h = hands_[side & 1];
+        h.ovr_on = on;
+        h.ovr_bar = on && bar;
+        if (on && curl != nullptr) for (int f = 0; f < 5; ++f) h.ovr[f] = curl[f];
+    }
+
+    // Palm centre in world space (cm) and the hand component's axes (forward/right/up, unit). Palm = halfway from
+    // the wrist bone to the mean of the four finger knuckles, 2 cm towards the palm side (mesh -Z, the side the
+    // fingers curl to). From the rest pose, so the point doesn't move as the fingers close.
+    bool palm_world(int side, V3& out, V3& fx, V3& fy, V3& fz) {
+        Hand& h = hands_[side & 1];
+        if (!loaded_ || h.comp == nullptr || !h.section || h.bones.empty() || !API::UObjectHook::exists(h.comp)) return false;
+        V3 k{}; int n = 0;
+        for (auto& b : h.bones) if (b.finger >= 1 && b.seg == 1) { k = k + b.head; ++n; }
+        if (n == 0) return false;
+        const V3 p = (h.bones[0].head + k * (1.f / n)) * 0.5f + V3{0, 0, -2};
+        V3 loc, sc;
+        if (!vec_call(h.comp, L"K2_GetComponentLocation", loc) || !vec_call(h.comp, L"GetForwardVector", fx)
+            || !vec_call(h.comp, L"GetRightVector", fy) || !vec_call(h.comp, L"GetUpVector", fz)
+            || !vec_call(h.comp, L"K2_GetComponentScale", sc)) return false;
+        out = loc + fx * (p.x * sc.x) + fy * (p.y * sc.y) + fz * (p.z * sc.z);
+        return true;
+    }
+
+    // A hand-mesh-space point (cm, before the component scale) in world space.
+    bool mesh_world(int side, V3 p, V3& out) {
+        Hand& h = hands_[side & 1];
+        if (!loaded_ || h.comp == nullptr || !API::UObjectHook::exists(h.comp)) return false;
+        V3 loc, fx, fy, fz, sc;
+        if (!vec_call(h.comp, L"K2_GetComponentLocation", loc) || !vec_call(h.comp, L"GetForwardVector", fx)
+            || !vec_call(h.comp, L"GetRightVector", fy) || !vec_call(h.comp, L"GetUpVector", fz)
+            || !vec_call(h.comp, L"K2_GetComponentScale", sc)) return false;
+        out = loc + fx * (p.x * sc.x) + fy * (p.y * sc.y) + fz * (p.z * sc.z);
+        return true;
+    }
+    int mirror(int side) const { return hands_[side & 1].mirror < 0 ? -1 : 1; }
 
     // Index fingertip in world space (cm) for votv_touch.lua. pointing = pose on and the index actually straight.
     // From the component's own location / axes / scale (plain FVector returns, no FTransform layout assumed).

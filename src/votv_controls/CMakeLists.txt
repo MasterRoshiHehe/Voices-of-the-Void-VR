@@ -15,6 +15,9 @@ target_link_libraries(votv_controls PRIVATE user32)
 add_executable(mapper_test mapper_test.cpp)
 add_executable(typing_test typing_test.cpp)
 
+# Hand pickup + Alyx pull state machine and math (grab.hpp, no UEVR).
+add_executable(grab_test grab_test.cpp)
+
 # In-headset settings menu logic (no UEVR): rows/pages table, navigation, user override file.
 add_executable(settings_menu_test settings_menu_test.cpp)
 

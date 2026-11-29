@@ -27,10 +27,26 @@ local function parse_cfg(text)
     end
 end
 
+-- Look-ray lock for the hand pickup (votv_controls.dll, grab_game.hpp): while it picks up a prop at the palm or
+-- holds a far prop locked for a pull, the game's look ray must hit that prop. "sx sy sz tx ty tz" = ray from s
+-- towards t, "hand tx ty tz" = from the hand towards t, "off" = back to the hand ray. Sent every tick while
+-- wanted; a lock not refreshed for 0.25 s is dropped (plugin gone, level change).
+local aim_lock, aim_age = nil, 0
+local function parse_aim(d)
+    if d == "off" then aim_lock = nil; return end
+    local n = {}
+    for x in string.gmatch(d, "%-?[%d%.]+") do n[#n + 1] = tonumber(x) end
+    if d:sub(1, 4) == "hand" and #n == 3 then aim_lock = { t = n }
+    elseif #n == 6 then aim_lock = { s = { n[1], n[2], n[3] }, t = { n[4], n[5], n[6] } }
+    else aim_lock = nil end
+    aim_age = 0
+end
+
 pcall(function()
     uevr.sdk.callbacks.on_lua_event(function(name, data)
         if name == "votv_cfg" then parse_cfg(tostring(data)); active = true
-        elseif name == "votv_ctl" then active = true end
+        elseif name == "votv_ctl" then active = true
+        elseif name == "votv_aim" then pcall(parse_aim, tostring(data)) end
     end)
 end)
 
@@ -101,7 +117,7 @@ local function dist(a, b) local dx, dy, dz = a.X - b.X, a.Y - b.Y, a.Z - b.Z; re
 -- The view/HUD come from the camera cache, rewritten by the camera update after the pawn ticks, so they stay on
 -- the head (UEVR aim method Head). Other Blueprint users of the camera manager (gravity gun trace, hotbar
 -- drop placement) follow the hand too, which is wanted. Counts are logged with the periodic line.
-local hook_stats = { calls = 0, moved = 0, max_off = 0 }
+local hook_stats = { calls = 0, moved = 0, max_off = 0, locked = 0 }
 local function alive(o) return o ~= nil and UEVR_UObjectHook.exists(o) end
 local function move_pcm_to_hand()
     if state.hand == nil or state.untracked or state.pawn == nil then return end
@@ -111,6 +127,15 @@ local function move_pcm_to_hand()
     local pc = api:get_player_controller(0)
     local pcm = pc and pc.PlayerCameraManager
     if pcm == nil then return end
+    if aim_lock ~= nil and kml ~= nil then
+        local a = aim_lock
+        local from = a.s and vec(a.s[1], a.s[2], a.s[3]) or state.hand:K2_GetComponentLocation()
+        local r = kml:FindLookAtRotation(from, vec(a.t[1], a.t[2], a.t[3]))
+        pcm:K2_SetActorLocationAndRotation(from, r, false, hit, false)
+        hook_stats.calls = hook_stats.calls + 1
+        hook_stats.locked = hook_stats.locked + 1
+        return
+    end
     local loc = state.hand:K2_GetComponentLocation()
     local off = dist(pcm:K2_GetActorLocation(), loc)
     hook_stats.calls = hook_stats.calls + 1
@@ -167,6 +192,10 @@ local function update_marker(pawn, delta)
 end
 
 uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+    if aim_lock ~= nil then
+        aim_age = aim_age + delta
+        if aim_age > 0.25 then aim_lock = nil end
+    end
     if not active or cfg.hand_aim == 0 then return end
     local ok, err = pcall(function()
         local pawn = api:get_local_pawn(0)
@@ -199,9 +228,9 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
             state.last_log = state.t
             local head = pawn.Camera:K2_GetComponentLocation()
             local now = pcm:K2_GetActorLocation()
-            log(string.format("hand-head %.0f cm, pcm-hand %.1f cm, hand rot p%.0f y%.0f, sets %d; GetPlayerCameraManager calls %d, camera manager moved to the hand %d times (max %.0f cm away)",
-                dist(loc, head), dist(now, loc), r.Pitch, r.Yaw, state.sets, hook_stats.calls, hook_stats.moved, hook_stats.max_off))
-            hook_stats.calls, hook_stats.moved, hook_stats.max_off = 0, 0, 0
+            log(string.format("hand-head %.0f cm, pcm-hand %.1f cm, hand rot p%.0f y%.0f, sets %d; GetPlayerCameraManager calls %d, camera manager moved to the hand %d times (max %.0f cm away), locked on a pickup target %d",
+                dist(loc, head), dist(now, loc), r.Pitch, r.Yaw, state.sets, hook_stats.calls, hook_stats.moved, hook_stats.max_off, hook_stats.locked))
+            hook_stats.calls, hook_stats.moved, hook_stats.max_off, hook_stats.locked = 0, 0, 0, 0
         end
     end)
     if not ok then
