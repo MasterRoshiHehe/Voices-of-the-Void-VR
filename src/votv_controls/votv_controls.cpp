@@ -811,6 +811,7 @@ private:
         hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
         idle_.s.on = num("typing_on", 1) != 0 && hs.on;
         idle_.s.need_computer = num("typing_need_computer", 1) != 0;
+        idle_.s.hold = num("typing_hold", 0) != 0;
         idle_.s.idle_s = std::max(0.2f, num("typing_idle_s", idle_.s.idle_s));
         idle_.s.still_cm = std::max(0.2f, num("typing_still_cm", idle_.s.still_cm));
         idle_.s.wake_cm = std::max(idle_.s.still_cm, num("typing_wake_cm", idle_.s.wake_cm));

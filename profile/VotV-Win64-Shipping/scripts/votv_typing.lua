@@ -54,7 +54,7 @@ local function on_type(data)
         st.off = { [0] = { 0, 0 }, [1] = { 0, 0 } }; st.goal = { [0] = { 0, 0 }, [1] = { 0, 0 } }
     elseif w[1] == "track" and #w >= 12 then
         local n = {}; for i = 2, 12 do n[#n + 1] = tonumber(w[i]) end
-        st.track = n
+        st.track = n; st.vmap = nil
     elseif w[1] == "off" then st.want = false
     elseif w[1] == "tip" and #w >= 5 then st.tip[tonumber(w[2])] = { tonumber(w[3]), tonumber(w[4]), tonumber(w[5]) }
     elseif w[1] == "key" and #w >= 5 then
@@ -164,7 +164,11 @@ local function view_frame()
     if t == nil then return nil end
     local function loc(x, y, z) return { -z * 100, x * 100, y * 100 } end   -- OpenXR (x right, y up, z back) -> fwd, right, up (cm)
     local hp, hf, tl, tr = loc(t[1], t[2], t[3]), loc(t[4], 0, t[5]), loc(t[6], t[7], t[8]), loc(t[9], t[10], t[11])
-    local wl, wr = V(st.hands[0].frame:GetAttachParent():K2_GetComponentLocation()), V(st.hands[1].frame:GetAttachParent():K2_GetComponentLocation())
+    -- controller world positions read once per "on" (typing_hold keeps the pose while the controllers move)
+    if st.vmap == nil then
+        st.vmap = { V(st.hands[0].frame:GetAttachParent():K2_GetComponentLocation()), V(st.hands[1].frame:GetAttachParent():K2_GetComponentLocation()) }
+    end
+    local wl, wr = st.vmap[1], st.vmap[2]
     local td, wd = sub(tr, tl), sub(wr, wl)
     local yaw
     if td[1] * td[1] + td[2] * td[2] > 25 then yaw = math.atan(wd[2], wd[1]) - math.atan(td[2], td[1])

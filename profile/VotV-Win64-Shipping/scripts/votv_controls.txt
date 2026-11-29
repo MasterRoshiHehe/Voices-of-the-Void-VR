@@ -127,6 +127,7 @@ touch_marker_cm=0.5
 touch_block_aim=1
 typing_on=1
 typing_need_computer=1
+typing_hold=0
 typing_idle_s=1.5
 typing_still_cm=1.5
 typing_wake_cm=3
