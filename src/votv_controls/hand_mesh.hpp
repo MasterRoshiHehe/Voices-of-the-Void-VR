@@ -73,9 +73,10 @@ struct Hand {
 struct HandSettings {
     bool on = true;
     float relax = 0.12f;                     // open hand curl
-    float trig_max = 0.85f, grip_max = 0.85f, thumb_press = 0.75f, thumb_grip = 0.45f;
+    float trig_max = 0.85f, grip_max = 0.85f, thumb_press = 0.4f, thumb_grip = 0.25f;
+    float hold_fingers = 0.65f, hold_thumb = 0.45f;  // flashlight grip (votv_hands.lua sets BoundsScale 21)
     float seg_deg[3] = {65, 85, 55};         // full curl per joint, fingers
-    float thumb_deg[3] = {20, 35, 45};       // full curl per joint, thumb
+    float thumb_deg[3] = {25, 30, 30};       // full curl per joint, thumb (bends across the palm)
     float speed = 18;                        // smoothing (1/s)
 };
 
@@ -148,9 +149,16 @@ public:
             const float grip = (side ? rgrip : lgrip) ? 1.f : 0.f;
             const float face = (side ? rface : lface) ? 1.f : 0.f;
             float target[5];
-            target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
-            target[1] = std::max(s.relax, trig * s.trig_max);
-            for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
+            auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
+            const bool hold = bs != nullptr && std::fabs(*bs - 21.f) < 0.5f;
+            if (hold) {
+                target[0] = s.hold_thumb;
+                for (int f = 1; f < 5; ++f) target[f] = s.hold_fingers;
+            } else {
+                target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
+                target[1] = std::max(s.relax, trig * s.trig_max);
+                for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
+            }
             const float k = std::min(1.f, dt * s.speed);
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
             skin(h);

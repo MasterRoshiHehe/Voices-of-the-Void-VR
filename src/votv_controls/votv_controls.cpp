@@ -288,6 +288,8 @@ private:
         hs.thumb_press = num("handsp_thumb_press", hs.thumb_press);
         hs.thumb_grip = num("handsp_thumb_grip", hs.thumb_grip);
         hs.speed = num("handsp_speed", hs.speed);
+        hs.hold_fingers = num("handsp_hold_fingers", hs.hold_fingers);
+        hs.hold_thumb = num("handsp_hold_thumb", hs.hold_thumb);
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
         turn_speed_ = num("ctl_turn_speed", turn_speed_);
         turn_deadzone_ = std::clamp(num("ctl_turn_deadzone", turn_deadzone_), 0.f, 0.9f);
