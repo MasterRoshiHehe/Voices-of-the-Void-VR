@@ -467,11 +467,11 @@ end
 -- resolution (lib.txt: "r.setRes <ratio.X>x<ratio.Y>f"), 1920x1080 here, while the main menu (and UEVR's UI
 -- render target, 2560x1440) runs at the desktop size. Every gameplay run since 2026-11-27 shows the viewport
 -- going 2560x1440 -> 1920x1080. Slate then fills only the top-left 75 % of UEVR's UI quad. Keep the gameplay
--- viewport at the main menu's size: vr_ui_res = "auto" (main menu size), "WxH", or "off". Checked every second.
+-- viewport at the main menu's size: vr_ui_res = "auto" (main menu size), "WxH", or "off" (default: r.setRes in gameplay froze the game, run 18:04 2026-11-29). Checked every second.
 local menu_res = nil    -- {w, h} seen in the main menu
 local res_logs = 0
 local function keep_ui_res(menu_now)
-    local mode = tostring(setting_str("vr_ui_res", "auto"))
+    local mode = tostring(setting_str("vr_ui_res", "off"))
     if mode == "off" then return end
     local engine = try(function() return api:get_engine() end, nil)
     local world = try(function() return engine.GameViewport.World end, nil)
