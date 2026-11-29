@@ -1,0 +1,263 @@
+// VR hand mesh: PolyOne Studio's "Free Pack - VR Hands (Rigged)" (CC-BY 4.0, https://skfb.ly/pMPEH), converted
+// by src/handmesh/polyone_convert.py into scripts\votv_hand_mesh.txt. The game cannot load new skeletal meshes
+// without a cooked pak, but it ships the ProceduralMeshComponent plugin (dumps: ProceduralMeshComponent.lua), so:
+//   votv_hands.lua (hands_style 4) spawns one ProceduralMeshComponent per hand on the controller frame and marks it
+//   by setting BoundsScale to 9000 + side (0 left, 1 right; Lua has no other channel to the plugin);
+//   this file finds the marked components, creates the mesh section, and every tick skins the vertices on the CPU
+//   (linear blend, 4 bones per vertex) from finger curls driven by the controller (trigger, grip, face buttons)
+//   and calls UpdateMeshSection_LinearColor.
+// Parameters are written into the UFunction's parameter block at offsets read from its properties, so nothing
+// depends on a guessed struct layout. Settings (votv_controls.txt): handsp_* (see HandSettings).
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "uevr/API.hpp"
+
+namespace handmesh {
+using namespace uevr;
+
+struct V3 {
+    float x = 0, y = 0, z = 0;
+    V3 operator+(V3 o) const { return {x + o.x, y + o.y, z + o.z}; }
+    V3 operator-(V3 o) const { return {x - o.x, y - o.y, z - o.z}; }
+    V3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    float dot(V3 o) const { return x * o.x + y * o.y + z * o.z; }
+    V3 cross(V3 o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+};
+struct M3 {  // columns c[0..2]
+    V3 c[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    V3 mul(V3 v) const { return c[0] * v.x + c[1] * v.y + c[2] * v.z; }
+    V3 tmul(V3 v) const { return {c[0].dot(v), c[1].dot(v), c[2].dot(v)}; }  // transpose * v
+    M3 mul(const M3& o) const { M3 r; for (int i = 0; i < 3; ++i) r.c[i] = mul(o.c[i]); return r; }
+    M3 tmul(const M3& o) const { M3 r; for (int i = 0; i < 3; ++i) r.c[i] = tmul(o.c[i]); return r; }
+};
+inline M3 transpose(const M3& m) {
+    M3 r;
+    r.c[0] = {m.c[0].x, m.c[1].x, m.c[2].x};
+    r.c[1] = {m.c[0].y, m.c[1].y, m.c[2].y};
+    r.c[2] = {m.c[0].z, m.c[1].z, m.c[2].z};
+    return r;
+}
+inline M3 axis_angle(V3 a, float rad) {  // Rodrigues, right-hand rule on the coordinates
+    float c = std::cos(rad), s = std::sin(rad), t = 1 - c;
+    M3 m;
+    m.c[0] = {t * a.x * a.x + c, t * a.x * a.y + s * a.z, t * a.x * a.z - s * a.y};
+    m.c[1] = {t * a.x * a.y - s * a.z, t * a.y * a.y + c, t * a.y * a.z + s * a.x};
+    m.c[2] = {t * a.x * a.z + s * a.y, t * a.y * a.z - s * a.x, t * a.z * a.z + c};
+    return m;
+}
+
+struct Bone { int parent = -1, finger = -1, seg = 0; V3 head; M3 rest; V3 curl{0, 1, 0}; V3 t_local; M3 r_local; };
+struct Vert { V3 p, n; float u = 0, v = 0; int b[4]{}; float w[4]{}; };
+
+template <class T> struct TArr { T* data; int32_t num, max; };
+
+struct Hand {
+    std::vector<Bone> bones;
+    std::vector<Vert> verts;
+    std::vector<int32_t> tris;
+    std::vector<V3> out_p, out_n;
+    std::vector<float> uv;  // FVector2D pairs
+    API::UObject* comp = nullptr;
+    bool section = false;
+    float curl[5] = {0, 0, 0, 0, 0};  // smoothed 0..1 per finger
+};
+
+struct HandSettings {
+    bool on = true;
+    float relax = 0.12f;                     // open hand curl
+    float trig_max = 0.85f, grip_max = 0.85f, thumb_press = 0.75f, thumb_grip = 0.45f;
+    float seg_deg[3] = {65, 85, 55};         // full curl per joint, fingers
+    float thumb_deg[3] = {20, 35, 45};       // full curl per joint, thumb
+    float speed = 18;                        // smoothing (1/s)
+};
+
+class HandMeshes {
+public:
+    std::string status;
+    HandSettings s;
+
+    bool load(const std::string& text) {
+        hands_[0] = Hand{}; hands_[1] = Hand{};
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream ls(line);
+            std::string kind, side; ls >> kind >> side;
+            if (kind.empty() || kind[0] == '#' || side.empty()) continue;
+            Hand& h = hands_[side == "R" ? 1 : 0];
+            if (kind == "bone") {
+                Bone b; int i; std::string name;
+                ls >> i >> b.parent >> b.finger >> b.seg >> name >> b.head.x >> b.head.y >> b.head.z;
+                for (auto& c : b.rest.c) ls >> c.x >> c.y >> c.z;
+                if ((int)h.bones.size() != i) { status = "bad bone order"; return false; }
+                h.bones.push_back(b);
+            } else if (kind == "curl") {
+                int i; V3 a; ls >> i >> a.x >> a.y >> a.z;
+                if (i >= 0 && i < (int)h.bones.size()) h.bones[i].curl = a;
+            } else if (kind == "vert") {
+                Vert v; ls >> v.p.x >> v.p.y >> v.p.z >> v.n.x >> v.n.y >> v.n.z >> v.u >> v.v;
+                for (int k = 0; k < 4; ++k) ls >> v.b[k] >> v.w[k];
+                h.verts.push_back(v);
+            } else if (kind == "tri") {
+                int a, b, c; ls >> a >> b >> c; h.tris.insert(h.tris.end(), {a, b, c});
+            }
+        }
+        for (auto& h : hands_) {
+            if (h.bones.empty() || h.verts.empty()) { status = "hand mesh file incomplete"; return false; }
+            for (auto& b : h.bones) {
+                if (b.parent < 0) { b.r_local = b.rest; b.t_local = b.head; continue; }
+                const Bone& p = h.bones[b.parent];
+                b.r_local = p.rest.tmul(b.rest);
+                b.t_local = p.rest.tmul(b.head - p.head);
+            }
+            for (auto& v : h.verts) for (int k = 0; k < 4; ++k) if (v.b[k] < 0 || v.b[k] >= (int)h.bones.size()) v.w[k] = 0;
+            for (auto t : h.tris) if (t < 0 || t >= (int)h.verts.size()) { status = "bad triangle index"; return false; }
+            h.out_p.resize(h.verts.size()); h.out_n.resize(h.verts.size());
+            h.uv.clear();
+            for (auto& v : h.verts) { h.uv.push_back(v.u); h.uv.push_back(v.v); }
+        }
+        loaded_ = true;
+        status = "loaded " + std::to_string(hands_[1].verts.size()) + "+" + std::to_string(hands_[0].verts.size()) + " verts";
+        return true;
+    }
+
+    // Once per game tick. pad: buttons (XInput bits), lt/rt 0..1. Returns a log line when something changed.
+    std::string tick(double t_ms, float dt, uint16_t buttons, float lt, float rt) {
+        if (!loaded_ || !s.on) return {};
+        std::string msg;
+        for (int side = 0; side < 2; ++side) {
+            Hand& h = hands_[side];
+            if (h.comp != nullptr && !API::UObjectHook::exists(h.comp)) { h.comp = nullptr; h.section = false; msg += side ? "right hand gone; " : "left hand gone; "; }
+        }
+        if ((hands_[0].comp == nullptr || hands_[1].comp == nullptr) && t_ms - scan_t_ > 500) { scan_t_ = t_ms; msg += scan(); }
+        // controller -> finger targets
+        const bool rgrip = buttons & 0x0200, lgrip = buttons & 0x0100;               // shoulders = grips (UEVR)
+        const bool rface = buttons & (0x1000 | 0x2000 | 0x0080), lface = buttons & (0x4000 | 0x8000 | 0x0040);
+        for (int side = 0; side < 2; ++side) {
+            Hand& h = hands_[side];
+            if (h.comp == nullptr || !h.section) continue;
+            const float trig = side ? rt : lt;
+            const float grip = (side ? rgrip : lgrip) ? 1.f : 0.f;
+            const float face = (side ? rface : lface) ? 1.f : 0.f;
+            float target[5];
+            target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
+            target[1] = std::max(s.relax, trig * s.trig_max);
+            for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
+            const float k = std::min(1.f, dt * s.speed);
+            for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
+            skin(h);
+            update_section(h);
+        }
+        return msg;
+    }
+
+private:
+    Hand hands_[2];
+    bool loaded_ = false;
+    double scan_t_ = -1e9;
+    API::UFunction* fn_create_ = nullptr;
+    API::UFunction* fn_update_ = nullptr;
+
+    std::string scan() {
+        static auto* cls = API::get()->find_uobject<API::UClass>(L"Class /Script/ProceduralMeshComponent.ProceduralMeshComponent");
+        if (cls == nullptr) return "ProceduralMeshComponent class not found; ";
+        std::string msg;
+        for (auto* o : cls->get_objects_matching()) {
+            auto* bs = o->get_property_data<float>(L"BoundsScale");
+            if (bs == nullptr || *bs < 8999.5f || *bs > 9001.5f) continue;
+            const int side = *bs > 9000.5f ? 1 : 0;
+            *bs = 20.f;  // marker consumed; large bounds keep the moved vertices from being culled per eye
+            Hand& h = hands_[side];
+            h.comp = o; h.section = create_section(h);
+            msg += std::string(side ? "right" : "left") + " hand mesh " + (h.section ? "created; " : "FAILED; ");
+        }
+        return msg;
+    }
+
+    void skin(Hand& h) {
+        const size_t nb = h.bones.size();
+        std::vector<M3> R(nb); std::vector<V3> T(nb), S_t(nb); std::vector<M3> S_r(nb);
+        for (size_t i = 0; i < nb; ++i) {
+            const Bone& b = h.bones[i];
+            M3 local = b.r_local;
+            V3 pos = b.t_local;
+            if (b.finger >= 0 && b.seg >= 1 && b.seg <= 3) {
+                const float deg = (b.finger == 0 ? s.thumb_deg : s.seg_deg)[b.seg - 1] * h.curl[b.finger];
+                local = local.mul(axis_angle(b.curl, deg * 3.14159265f / 180.f));
+            }
+            if (b.parent < 0) { R[i] = local; T[i] = pos; }
+            else { R[i] = R[b.parent].mul(local); T[i] = T[b.parent] + R[b.parent].mul(pos); }
+            // skin transform: p' = R_i * rest_i^T * (p - head_i) + T_i
+            M3 rt = transpose(b.rest);
+            S_r[i] = R[i].mul(rt);
+            S_t[i] = T[i] - S_r[i].mul(b.head);
+        }
+        for (size_t v = 0; v < h.verts.size(); ++v) {
+            const Vert& x = h.verts[v];
+            V3 p{}, n{};
+            for (int k = 0; k < 4; ++k) {
+                if (x.w[k] <= 0) continue;
+                const int b = x.b[k];
+                p = p + (S_r[b].mul(x.p) + S_t[b]) * x.w[k];
+                n = n + S_r[b].mul(x.n) * x.w[k];
+            }
+            const float l = std::sqrt(n.dot(n));
+            h.out_p[v] = p; h.out_n[v] = l > 1e-6f ? n * (1.f / l) : x.n;
+        }
+    }
+
+    // Writes one parameter at its own offset. Names as in the header dump (UE4.27: "normals" is lower case).
+    static bool put(uint8_t* buf, API::UFunction* fn, std::initializer_list<const wchar_t*> names, const void* src, size_t size) {
+        for (auto* n : names) {
+            auto* prop = fn->find_property(n);
+            if (prop != nullptr) { std::memcpy(buf + prop->get_offset(), src, size); return true; }
+        }
+        return false;
+    }
+    template <class T> static TArr<T> arr(const std::vector<T>& v) { return {const_cast<T*>(v.data()), (int32_t)v.size(), (int32_t)v.size()}; }
+    template <class T> static TArr<T> arr(const T* p, size_t n) { return {const_cast<T*>(p), (int32_t)n, (int32_t)n}; }
+
+    bool create_section(Hand& h) {
+        auto* cls = h.comp->get_class();
+        fn_create_ = fn_create_ ? fn_create_ : cls->find_function(L"CreateMeshSection_LinearColor");
+        fn_update_ = fn_update_ ? fn_update_ : cls->find_function(L"UpdateMeshSection_LinearColor");
+        if (fn_create_ == nullptr || fn_update_ == nullptr) return false;
+        skin(h);
+        std::vector<uint8_t> buf(std::max(256, fn_create_->get_properties_size()), 0);
+        const int32_t section = 0; const bool collision = false;
+        auto pv = arr<V3>(h.out_p.data(), h.out_p.size());
+        auto pn = arr<V3>(h.out_n.data(), h.out_n.size());
+        auto pt = arr(h.tris);
+        auto pu = arr<float>(h.uv.data(), h.verts.size());  // FVector2D count
+        bool ok = put(buf.data(), fn_create_, {L"SectionIndex"}, &section, 4)
+            && put(buf.data(), fn_create_, {L"Vertices"}, &pv, sizeof(pv))
+            && put(buf.data(), fn_create_, {L"Triangles"}, &pt, sizeof(pt));
+        if (!ok) return false;
+        put(buf.data(), fn_create_, {L"normals", L"Normals"}, &pn, sizeof(pn));
+        put(buf.data(), fn_create_, {L"UV0"}, &pu, sizeof(pu));
+        put(buf.data(), fn_create_, {L"bCreateCollision"}, &collision, 1);
+        h.comp->process_event(fn_create_, buf.data());
+        return true;
+    }
+
+    void update_section(Hand& h) {
+        std::vector<uint8_t> buf(std::max(256, fn_update_->get_properties_size()), 0);
+        const int32_t section = 0;
+        auto pv = arr<V3>(h.out_p.data(), h.out_p.size());
+        auto pn = arr<V3>(h.out_n.data(), h.out_n.size());
+        put(buf.data(), fn_update_, {L"SectionIndex"}, &section, 4);
+        put(buf.data(), fn_update_, {L"Vertices"}, &pv, sizeof(pv));
+        put(buf.data(), fn_update_, {L"normals", L"Normals"}, &pn, sizeof(pn));
+        h.comp->process_event(fn_update_, buf.data());
+    }
+};
+
+}  // namespace handmesh

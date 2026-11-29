@@ -161,7 +161,8 @@ def autofill(st, arm, side):
                 return lower[c.lower()]
         return ""
 
-    m.hand = find(f"hand_{side}", f"hand_{sl}", f"hand.{side}", f"hand.{sl}", f"{'Right' if side == 'R' else 'Left'}Hand")
+    word = 'Right' if side == 'R' else 'Left'
+    m.hand = find(f"hand_{side}", f"hand_{sl}", f"hand.{side}", f"hand.{sl}", f"{word}Hand", f"J_{word}_Hand")
     kerfur = any(re.fullmatch(rf"finger_\d_\d_{side}", n) for n in names)
     for f in FINGERS:
         for s in SEGMENTS:
@@ -169,7 +170,8 @@ def autofill(st, arm, side):
                 d = KERFUR_DEFAULT[f]
                 b = find(f"finger_{d}_{s}_{side}") if d else ""
             else:  # UE mannequin / common rigs
-                b = find(f"{f}_0{s}_{sl}", f"{f}_0{s}_{side}", f"{f}_{s}_{side}", f"{f}{s}_{side}",
+                b = find(f"J_{word}_Hand{f.title()}{s}",  # PolyOne Studio VR hands
+                         f"{f}_0{s}_{sl}", f"{f}_0{s}_{side}", f"{f}_{s}_{side}", f"{f}{s}_{side}",
                          f"{f}.0{s}.{side}", f"{f}.{s}.{side}")
             setattr(m, f"{f}_{s}", b)
     return kerfur
@@ -322,7 +324,8 @@ class VRHP_OT_load_hands(bpy.types.Operator):
             self.report({'ERROR'}, "The file has no armature")
             return {'CANCELLED'}
         arm = max(arms, key=lambda a: len(a.data.bones))
-        normalize_rig(context, arm, [o for o in new if o.type == 'MESH' and o.data.users <= 1 and not arm_meshes_has(arm, o)])
+        normalize_rig(context, arm, [o for o in new if o.type == 'MESH' and o.data.users <= 1 and not arm_meshes_has(arm, o)],
+                      bake=ext in (".glb", ".gltf"))
         st.armature = arm
         return finish_setup(self, context, arm)
 
@@ -331,13 +334,20 @@ def arm_meshes_has(arm, ob):
     return ob in arm_meshes(arm)
 
 
-def normalize_rig(context, arm, stray):
+def normalize_rig(context, arm, stray, bake=True):
     """Make the imported rig easy to pose. CUE4Parse's glTF keeps the UE reference pose's 100x scale on the root
     bone, so the rest skeleton is tiny (hand_R at 1.5 cm) while the skinned mesh is full size, and the importer
     gives every bone a large Icosphere shape. Bake the reference pose into the rest pose (mesh deformed first, so
     it stays put), drop the bone shapes, and give bones lengths that fit the hand."""
     if context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
+    if not bake:  # FBX (PolyOne hands): the file's pose is just a demo pose; rest = bind pose, keep it
+        for pb in arm.pose.bones:
+            pb.custom_shape = None
+            pb.matrix_basis = Matrix()
+        arm.show_in_front = True
+        context.view_layer.update()
+        return
     # 1. Freeze the meshes in their current (reference-pose) shape.
     for ob in arm_meshes(arm):
         if ob.data.shape_keys:
