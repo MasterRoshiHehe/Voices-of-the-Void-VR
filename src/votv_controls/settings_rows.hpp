@@ -194,23 +194,38 @@ inline void build_rows(Menu& m) {
     // ---- typing hands mod (typing.hpp + votv_typing.lua)
     page("typing", "Typing hands", "main");
     tog("typing", "Typing hands", "typing_on", 1, "Put both controllers down at a computer and the VR hands move onto its keyboard and type what you type. Off: hands stay on the controllers.");
+    tog("typing", "Hold typing pose", "typing_hold", 0, "On: at a computer the hands stay on the keyboard even while you hold the controllers, so you can tune them here. Turn off when done.");
     tog("typing", "Only at computers", "typing_need_computer", 1, "On: only while the game holds your view on a screen. Off: anywhere (the hands still need a computer nearby).");
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
-    cm("typing", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
-    cm("typing", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
-    num("typing", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
-    num("typing", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
-    tog("typing", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
-    tog("typing", "Hold typing pose", "typing_hold", 0, "On: at a computer the hands stay on the keyboard even while you hold the controllers, so you can tune them here. Turn off when done.");
-    link("typing", "Desks without a keyboard", "typing_view", "Where the hands go at desks with no separate keyboard, like the signal desk.");
-    page("typing_view", "Desks without a keyboard", "typing");
-    cm("typing_view", "Forward", "typing_view_fwd", 42, "How far in front of your headset the fingertips sit. More moves the hands away from you.").max = 80;
-    cm("typing_view", "Down", "typing_view_down", 36, "How far below your headset the fingertips sit. More moves the hands down.").max = 80;
-    num("typing_view", "Apart", "typing_view_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
+    link("typing", "Position: desks without a keyboard", "typing_view", "Where the hands sit at desks with no separate keyboard, like the signal desk.");
+    link("typing", "Position: computer keyboards", "typing_kb", "Where the hands sit on a separate in-game keyboard, and how its keys are laid out.");
+    link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");
+    link("typing", "Fingers", "typing_fingers", "How the fingers move when you type.");
+
+    page("typing_view", "Position: desks without a keyboard", "typing");
+    cm("typing_view", "Forward", "typing_desk_fwd", 72, "How far in front of you the fingertips sit (measured from where the game puts your view). More moves the hands away.").max = 120;
+    cm("typing_view", "Down", "typing_desk_down", 55, "How far below your view the fingertips sit. More moves the hands down.").max = 120;
+    num("typing_view", "Apart", "typing_desk_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
     num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
-    num("typing_view", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
-    tog("typing_view", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
+
+    page("typing_kb", "Position: computer keyboards", "typing");
+    cm("typing_kb", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
+    cm("typing_kb", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
+    num("typing_kb", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    num("typing_kb", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
+    tog("typing_kb", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
+
+    page("typing_rot", "Rotation", "typing");
+    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", 12, "More tips the fingers down towards the keys, less levels the hands.");
+    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", 8, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
+    deg("typing_rot", "Tilt (roll)", "typing_roll", 12, "More raises the thumb side of both hands, less lays the hands flat.");
+
+    page("typing_fingers", "Fingers", "typing");
+    num("typing_fingers", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
+    num("typing_fingers", "Press time", "typing_press_ms", 120, 40, 400, 10, "%.0f ms", "How long a finger stays down per key press.");
+    num("typing_fingers", "Hand slide", "typing_follow", 1, 0, 1, 0.05f, "%.0f %%", "How far a hand slides towards a key away from the home row. 100 %: the finger lands on the key.", 100);
+    tog("typing_fingers", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

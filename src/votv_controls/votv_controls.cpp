@@ -632,9 +632,12 @@ public:
             if (down == key_down_[k.vk]) continue;
             key_down_[k.vk] = down;
             if (!down) continue;
-            hands_.press(k.side, k.finger, t);
-            float hc, hr; typing::home(k.side, k.finger, hc, hr);
-            char b[96]; snprintf(b, sizeof b, "key %d %d %.2f %.2f", k.side, k.finger, k.col - hc, k.row - hr);
+            // touch typing: the space bar goes to the thumb of the hand that did not type the previous key
+            const int side = k.vk == 0x20 ? 1 - last_type_side_ : k.side;
+            if (k.vk != 0x20) last_type_side_ = k.side;
+            hands_.press(side, k.finger, t);
+            float hc, hr; typing::home(side, k.finger, hc, hr);
+            char b[96]; snprintf(b, sizeof b, "key %d %d %.2f %.2f", side, k.finger, k.col - hc, k.row - hr);
             API::get()->dispatch_lua_event("votv_type", b);
             if (typing_log_) event(std::string("typing key ") + std::to_string(k.vk) + " " + b);
         }
@@ -645,6 +648,7 @@ private:
     bool key_down_[256]{};
     double tip_sent_t_{0};
     bool typing_log_{false};
+    int last_type_side_{0};
     vmenu::Menu menu_;
     vpanel::Panel panel_;
     headpose::HeadPose head_;

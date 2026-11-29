@@ -25,12 +25,12 @@
 -- typing_roll (deg: fingers tipped down, turned inwards, back of the hand tilted outwards), typing_follow (share of
 -- the key distance a hand slides), typing_slide (1/s), typing_return_ms (ms after its last key a hand goes home),
 -- typing_flip (1 = swap front and back if the keyboard is detected the wrong way round). Without a keyboard prop within
--- typing_range of the view: typing_view_fwd / typing_view_down / typing_view_side (cm from the headset to each index
+-- typing_range of the view: typing_desk_fwd / typing_desk_down / typing_desk_side (cm from the tracking origin to each index
 -- fingertip), typing_key_cm (key pitch of the slide). Log lines: "[votv-typing]".
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-typing] " .. tostring(s)) end) end
 
-local cfg = { typing_on = 1, typing_range = 90, typing_view_fwd = 42, typing_view_down = 36, typing_view_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
+local cfg = { typing_on = 1, typing_range = 90, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
               typing_height = 0.6, typing_x = 0, typing_y = 0, typing_z = 0, typing_pitch = 12, typing_yaw = 8,
               typing_roll = 12, typing_follow = 1, typing_slide = 14, typing_return_ms = 600, typing_flip = 0 }
 local function parse_cfg(text)
@@ -156,9 +156,12 @@ local function rotate(a, axis, deg)   -- Rodrigues
 end
 
 -- No keyboard prop near the view (the signal desk, analogDScreenTest_C, has its keys in the desk mesh): the hands go
--- to a spot relative to the headset, from the user's marks 2026-11-29 18:58 (controllers held where the hands should
--- be: grips ~34 cm ahead, ~35 cm below and ~13 cm either side of the headset). The tracking-to-world yaw comes from the
--- two lying controllers (tracking positions from the "track" event vs their components' world positions).
+-- to a fixed spot in front of UEVR's tracking origin (= the game camera at the computer, which makeLookAt holds still),
+-- facing the origin's forward. Run 19:23 showed why not the headset: the pose was taken from the headset at the moment
+-- typing started, and with Hold typing pose that was while looking at the menu, so the tuned offsets landed elsewhere
+-- next time. Defaults from the user's marks 2026-11-29 18:58 (grips ~66 cm ahead of, ~53 cm below and ~14 cm either side
+-- of the origin; fingertips a little further). The tracking-to-world yaw comes from the two controllers (tracking
+-- positions from the "track" event vs their components' world positions, read once per start).
 local function view_frame()
     local t = st.track
     if t == nil then return nil end
@@ -179,11 +182,13 @@ local function view_frame()
     local up = { 0, 0, 1 }
     local back = rot(hf); back[3] = 0; back = norm(back)
     local right = cross(up, back)
-    local head = world(hp)
+    local head = world({ 0, 0, 0 })
+    back = norm(rot({ 1, 0, 0 }))
+    right = cross(up, back)
     local home = {}
     for side = 0, 1 do
         local m = side == 1 and 1 or -1
-        home[side] = add(add(add(head, mul(back, cfg.typing_view_fwd)), mul(right, m * cfg.typing_view_side)), mul(up, -cfg.typing_view_down))
+        home[side] = add(add(add(head, mul(back, cfg.typing_desk_fwd)), mul(right, m * cfg.typing_desk_side)), mul(up, -cfg.typing_desk_down))
     end
     return { view = true, back = back, right = right, up = up, home = home }
 end
@@ -205,13 +210,12 @@ local function place(side, kb, hit)
     local target
     if kb.view then
         target = add(add(kb.home[side], mul(kb.right, o[1] * cfg.typing_key_cm)), mul(kb.back, o[2] * cfg.typing_key_cm))
-        target = add(target, mul(kb.up, cfg.typing_z))
-    else
+    else   -- typing_x/y/z/height belong to the keyboard page only (run 19:23: typing_x=28 set at the desk)
         target = key_point(kb, hm[1] + o[1], hm[2] + o[2])
         target = add(target, mul(kb.up, cfg.typing_height + cfg.typing_z))
+        target = add(target, mul(kb.back, cfg.typing_x))
+        target = add(target, mul(kb.right, m * cfg.typing_y))
     end
-    target = add(target, mul(kb.back, cfg.typing_x))
-    target = add(target, mul(kb.right, m * cfg.typing_y))
     -- hand location so the index fingertip lands on the target
     local sc = V(h.mesh:K2_GetComponentScale())
     local tip = st.tip[side] or { 17, 0, 0 }
@@ -240,7 +244,7 @@ local function start(pawn)
         st.kb = nil
         local ok, f = pcall(view_frame)
         if ok and f ~= nil then
-            log("typing on: " .. why .. "; hands placed relative to the headset (typing_view_fwd/down/side)")
+            log("typing on: " .. why .. "; hands placed relative to the headset (typing_desk_fwd/down/side)")
             return true
         end
         log("no keyboard (" .. why .. ") and no headset pose: " .. tostring(f)); st.hands = {}; return false
