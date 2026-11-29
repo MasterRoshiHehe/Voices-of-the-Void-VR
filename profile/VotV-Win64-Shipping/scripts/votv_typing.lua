@@ -20,8 +20,8 @@
 -- front (space bar). Each "on" logs the keyboard size so the layout can be tuned.
 --
 -- Settings (scripts\votv_controls.txt, live): typing_on, typing_range (cm from the player to the computer),
--- typing_cols, typing_rows, typing_margin (fraction per side), typing_height (cm fingertip above the key tops),
--- typing_x / typing_y / typing_z (cm: towards the screen, outwards per hand, up), typing_pitch / typing_yaw /
+-- typing_cols, typing_rows, typing_margin (fraction per side), typing_kb_height (cm fingertip above the key tops),
+-- typing_kb_x / typing_kb_y / typing_z (cm: towards the screen, outwards per hand, up), typing_pitch / typing_yaw /
 -- typing_roll (deg: fingers tipped down, turned inwards, back of the hand tilted outwards), typing_follow (share of
 -- the key distance a hand slides), typing_slide (1/s), typing_return_ms (ms after its last key a hand goes home),
 -- typing_flip (1 = swap front and back if the keyboard is detected the wrong way round). Without a keyboard prop within
@@ -30,8 +30,8 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-typing] " .. tostring(s)) end) end
 
-local cfg = { typing_on = 1, typing_range = 90, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
-              typing_height = 0.6, typing_x = 0, typing_y = 0, typing_z = 0, typing_pitch = 12, typing_yaw = 8,
+local cfg = { typing_on = 1, typing_range = 90, typing_measured = 1, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
+              typing_kb_height = 0.6, typing_kb_x = 0, typing_kb_y = 0, typing_z = 0, typing_pitch = 12, typing_yaw = 8,
               typing_roll = 12, typing_follow = 1, typing_slide = 14, typing_return_ms = 600, typing_flip = 0 }
 local function parse_cfg(text)
     for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
@@ -102,24 +102,79 @@ local function hand_comp(pawn, side)
     return nil
 end
 
+-- Measured key layouts (2026-11-29, from the game's own meshes exported with tools\handmesh: hand-mesh\desk_export,
+-- key-top clusters per mesh; numbers in the component's local cm). C = a point on the key-top plane, r = along the rows
+-- (towards the player's right), d = towards the player (tilted with the board), n = key-top normal, left = x of the main
+-- block's left edge along r, px = 1u key pitch, v0 = d of the space-bar row, pv = row pitch, nav / pad = extra columns
+-- before the arrow block / number pad compared with typing.hpp's full-size grid.
+--   newpc_pc_keyboard (laptop_C keyboard prop): 106 modelled keys, tops 2.18 cm, 10 deg tilt, front = +Y.
+--   newnewdesk (signal desk analogDScreenTest_C.desk): two keyboards in the coords panel section, 2.4 cm tops, 3.07 cm
+--   pitch, 14 deg tilt, no F row; "download" in front of screen_download, "coords" (plus a keypad) in front of screen_coords.
+local LAYOUTS = {
+    newpc = { C = { 0, 0, 3.527 }, r = { 1, 0, 0 }, d = { 0, 0.985, -0.174 }, n = { 0, 0.174, 0.985 },
+              left = -33.8, px = 2.773, v0 = 7.82, pv = 2.79, nav = 1.45, pad = 2.1 },
+    desk_download = { C = { -143.66, -73.80, 69.74 }, r = { 0.365, -0.931, -0.009 }, d = { 0.904, 0.357, -0.237 }, n = { 0.224, 0.078, 0.972 },
+                      left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, pad = -1.77 },
+    desk_coords = { C = { -129.90, 47.42, 66.01 }, r = { -0.400, -0.917, 0.006 }, d = { 0.889, -0.389, -0.241 }, n = { 0.223, -0.091, 0.970 },
+                    left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, pad = -1.77 },
+}
+
+-- component-local point / direction -> world
+local function comp_xf(comp)
+    return { loc = V(comp:K2_GetComponentLocation()), ax = { V(comp:GetForwardVector()), V(comp:GetRightVector()), V(comp:GetUpVector()) },
+             sc = V(comp:K2_GetComponentScale()) }
+end
+local function xf_point(x, p) local w = x.loc; for i = 1, 3 do w = add(w, mul(x.ax[i], p[i] * x.sc[i])) end; return w end
+local function xf_dir(x, v) local w = { 0, 0, 0 }; for i = 1, 3 do w = add(w, mul(x.ax[i], v[i] * x.sc[i])) end; return norm(w) end
+
+local function layout_frame(rec)
+    local L, x = LAYOUTS[rec.layout], comp_xf(rec.comp)
+    local f = { def = true, right = xf_dir(x, L.r), back = mul(xf_dir(x, L.d), -1), up = xf_dir(x, L.n) }
+    f.key = function(col, row)
+        local c = col
+        if c >= 18.4 then c = c + L.pad elseif c >= 15.25 then c = c + L.nav end
+        local xr, v = L.left + c * L.px, L.v0 - (row - 0.5) * L.pv
+        return xf_point(x, add(add(L.C, mul(L.r, xr)), mul(L.d, v)))
+    end
+    return f
+end
+
+-- Keyboards near the view: laptop_C keyboard props (measured layout for newpc_pc_keyboard, else the mesh bounds) and
+-- the signal desk's two built-in keyboards. Nearest home row (F/J) within typing_range of the view wins.
 local function find_keyboard(pawn, view)
-    local cls = find("BlueprintGeneratedClass /Game/objects/laptop.laptop_C")
-    if cls == nil then return nil, "laptop class not loaded" end
-    local list = nil
-    pcall(function() list = UEVR_UObjectHook.get_objects_by_class(cls, false) end)
-    local p = view
-    local best, bd = nil, cfg.typing_range
-    for _, o in ipairs(list or {}) do
-        if UEVR_UObjectHook.exists(o) and not o:get_full_name():find("Default__") then
-            local ok, d = pcall(function() local q = V(o.pcpart_keyboard.ChildActor.StaticMesh:K2_GetComponentLocation()); local e = sub(q, p); return math.sqrt(dot(e, e)) end)
-            if ok and d < bd then best, bd = o, d end
+    local cands = {}
+    local function each(path, fn)
+        local cls = find(path)
+        if cls == nil then return end
+        local list = nil
+        pcall(function() list = UEVR_UObjectHook.get_objects_by_class(cls, false) end)
+        for _, o in ipairs(list or {}) do
+            if UEVR_UObjectHook.exists(o) and not o:get_full_name():find("Default__") then pcall(fn, o) end
         end
     end
-    if best == nil then return nil, "no keyboard prop within " .. cfg.typing_range .. " cm of the view (" .. #(list or {}) .. " laptops)" end
-    local comp = nil
-    pcall(function() comp = best.pcpart_keyboard.ChildActor.StaticMesh end)
-    if comp == nil then return nil, "computer has no keyboard prop" end
-    return comp, string.format("computer %.0f cm away", bd)
+    each("BlueprintGeneratedClass /Game/objects/laptop.laptop_C", function(o)
+        local comp = o.pcpart_keyboard.ChildActor.StaticMesh
+        local mesh = comp.StaticMesh:get_fname():to_string()
+        local rec = { comp = comp, name = "computer keyboard " .. mesh, layout = mesh == "newpc_pc_keyboard" and "newpc" or nil }
+        if rec.layout and cfg.typing_measured ~= 0 then rec.at = layout_frame(rec).key(6.75, 2.5) else rec.at = V(comp:K2_GetComponentLocation()) end
+        cands[#cands + 1] = rec
+    end)
+    each("BlueprintGeneratedClass /Game/test/analogDScreenTest.analogDScreenTest_C", function(o)
+        if cfg.typing_measured == 0 then return end
+        for _, k in ipairs({ "desk_download", "desk_coords" }) do
+            local rec = { comp = o.desk, name = "signal desk keyboard (" .. k:sub(6) .. ")", layout = k }
+            rec.at = layout_frame(rec).key(6.75, 2.5)
+            cands[#cands + 1] = rec
+        end
+    end)
+    local best, bd = nil, cfg.typing_range
+    for _, c in ipairs(cands) do
+        local e = sub(c.at, view)
+        local d = math.sqrt(dot(e, e))
+        if d < bd then best, bd = c, d end
+    end
+    if best == nil then return nil, "no keyboard within " .. cfg.typing_range .. " cm of the view (" .. #cands .. " checked)" end
+    return best, string.format("%s, %.0f cm from the view", best.name, bd)
 end
 
 -- Keyboard frame in world space: centre of the top face, right (along rows, from the player's view), back (away from
@@ -210,11 +265,16 @@ local function place(side, kb, hit)
     local target
     if kb.view then
         target = add(add(kb.home[side], mul(kb.right, o[1] * cfg.typing_key_cm)), mul(kb.back, o[2] * cfg.typing_key_cm))
-    else   -- typing_x/y/z/height belong to the keyboard page only (run 19:23: typing_x=28 set at the desk)
+    elseif kb.def then
+        target = kb.key(hm[1] + o[1], hm[2] + o[2])
+        target = add(target, mul(kb.up, cfg.typing_kb_height + cfg.typing_z))
+        target = add(target, mul(kb.back, cfg.typing_kb_x))
+        target = add(target, mul(kb.right, m * cfg.typing_kb_y))
+    else   -- typing_kb_x/y/z/height belong to the keyboard page only (run 19:23: typing_kb_x=28 set at the desk)
         target = key_point(kb, hm[1] + o[1], hm[2] + o[2])
-        target = add(target, mul(kb.up, cfg.typing_height + cfg.typing_z))
-        target = add(target, mul(kb.back, cfg.typing_x))
-        target = add(target, mul(kb.right, m * cfg.typing_y))
+        target = add(target, mul(kb.up, cfg.typing_kb_height + cfg.typing_z))
+        target = add(target, mul(kb.back, cfg.typing_kb_x))
+        target = add(target, mul(kb.right, m * cfg.typing_kb_y))
     end
     -- hand location so the index fingertip lands on the target
     local sc = V(h.mesh:K2_GetComponentScale())
@@ -250,10 +310,16 @@ local function start(pawn)
         log("no keyboard (" .. why .. ") and no headset pose: " .. tostring(f)); st.hands = {}; return false
     end
     st.kb = kb
-    local ok, f = pcall(keyboard_frame, kb, view)
+    if kb.layout then
+        local ok, f = pcall(layout_frame, kb)
+        if not ok then log("keyboard frame failed: " .. tostring(f)); st.hands = {}; return false end
+        log("typing on: " .. why .. " (key positions measured from the game mesh)")
+        return true
+    end
+    local ok, f = pcall(keyboard_frame, kb.comp, view)
     if ok then
         log(string.format("typing on: %s, keyboard %s %.1f x %.1f x %.1f cm, key area %.1f x %.1f cm (key %.2f x %.2f cm)",
-            why, kb.StaticMesh:get_fname():to_string(), f.L, f.Dfull, f.H, f.W, f.D, f.W / cfg.typing_cols, f.D / cfg.typing_rows))
+            why, kb.comp.StaticMesh:get_fname():to_string(), f.L, f.Dfull, f.H, f.W, f.D, f.W / cfg.typing_cols, f.D / cfg.typing_rows))
     else log("keyboard frame failed: " .. tostring(f)); st.hands = {}; return false end
     return true
 end
@@ -280,10 +346,13 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
         if st.on and (not st.want or cfg.typing_on == 0) then st.on = false; stop(); return end
         if not st.on then return end
-        if (st.kb ~= nil and not UEVR_UObjectHook.exists(st.kb)) or not UEVR_UObjectHook.exists(st.hands[0].frame) or not UEVR_UObjectHook.exists(st.hands[1].frame) then
+        if (st.kb ~= nil and not UEVR_UObjectHook.exists(st.kb.comp)) or not UEVR_UObjectHook.exists(st.hands[0].frame) or not UEVR_UObjectHook.exists(st.hands[1].frame) then
             st.on = false; st.want = false; stop(); return
         end
-        local kb = st.kb ~= nil and keyboard_frame(st.kb, V(pawn.Camera:K2_GetComponentLocation())) or view_frame()
+        local kb = nil
+        if st.kb == nil then kb = view_frame()
+        elseif st.kb.layout then kb = layout_frame(st.kb)
+        else kb = keyboard_frame(st.kb.comp, V(pawn.Camera:K2_GetComponentLocation())) end
         if kb == nil then return end
         local hit = struct("ScriptStruct /Script/Engine.HitResult")
         local k = math.min(1, delta * cfg.typing_slide)

@@ -107,6 +107,10 @@ One entry per broad workaround; link longer evidence rather than copying logs he
   stick up/down hold distance; hold-E action menu on loose props needs left grip + right grip; far props no longer float
   (old carry: grab_far_carry=1 with pull off). Unknown until tested: whether a held prop collides with the player capsule.
 - Next: user test via Play-VOTV-VR.bat; tune grab_hold_cm/reach; equip-on-catch into holsters needs the holster slots.
+### 2026-11-29 Claude (typing-hands thread): typing hands use key positions measured from the game meshes (not run in game)
+
+- User 19:43: "can't you read the position of the keyboards in the meshes". Exported newnewdesk, newpc_pc_keyboard, pcparts_keyboard with tools\handmesh (hand-mesh\desk_export, gitignored), clustered key tops: newpc keyboard 106 modelled keys (pitch 2.773, 10 deg); signal desk has two keyboards in its coords panel section (in front of screen_download and screen_coords, pitch 3.07, 14 deg, no F row; coords one has a keypad). Layouts in votv_typing.lua LAYOUTS (component-local); nearest home row within typing_range of the view wins; bounds layout stays for other keyboards (pcparts: keys are texture only), headset/origin spot as the fallback.
+- Keyboard offsets renamed typing_kb_x/y/height (run 19:23 user values typing_x=28 came from the desk fallback). New switch typing_measured.
 
 ### 2026-11-29 Claude (inventory-pointer thread): menu laser also drives the inventory on UEVR's UI layer (not run in game)
 
