@@ -322,17 +322,72 @@ class VRHP_OT_load_hands(bpy.types.Operator):
             self.report({'ERROR'}, "The file has no armature")
             return {'CANCELLED'}
         arm = max(arms, key=lambda a: len(a.data.bones))
-        # CUE4Parse's glTF comes in 100x too small (a 1.5 m Kerfur is 1.5 cm). Scale the root object to real
-        # size so posing is comfortable; the export reads world space, so its cm values stay right.
-        size = max((b.head_local.length for b in arm.data.bones), default=0.0)
-        if 0.0 < size < 0.1:
-            top = arm
-            while top.parent is not None:
-                top = top.parent
-            top.scale = top.scale * 100.0
-            context.view_layer.update()
+        normalize_rig(context, arm, [o for o in new if o.type == 'MESH' and o.data.users <= 1 and not arm_meshes_has(arm, o)])
         st.armature = arm
         return finish_setup(self, context, arm)
+
+
+def arm_meshes_has(arm, ob):
+    return ob in arm_meshes(arm)
+
+
+def normalize_rig(context, arm, stray):
+    """Make the imported rig easy to pose. CUE4Parse's glTF keeps the UE reference pose's 100x scale on the root
+    bone, so the rest skeleton is tiny (hand_R at 1.5 cm) while the skinned mesh is full size, and the importer
+    gives every bone a large Icosphere shape. Bake the reference pose into the rest pose (mesh deformed first, so
+    it stays put), drop the bone shapes, and give bones lengths that fit the hand."""
+    if context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    # 1. Freeze the meshes in their current (reference-pose) shape.
+    for ob in arm_meshes(arm):
+        if ob.data.shape_keys:
+            ob.shape_key_clear()  # morph targets are not needed for hand poses
+        for md in [m for m in ob.modifiers if m.type == 'ARMATURE' and m.object is arm]:
+            name = md.name
+            with context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
+                bpy.ops.object.modifier_apply(modifier=name)
+            nm = ob.modifiers.new(name, 'ARMATURE')
+            nm.object = arm
+            while ob.modifiers[0] != nm:
+                with context.temp_override(object=ob, active_object=ob):
+                    bpy.ops.object.modifier_move_up(modifier=nm.name)
+    # 2. Current pose becomes the rest pose.
+    for o in context.view_layer.objects:
+        o.select_set(False)
+    arm.select_set(True)
+    context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='POSE')
+    bpy.ops.pose.select_all(action='SELECT')
+    bpy.ops.pose.armature_apply(selected=False)
+    for pb in arm.pose.bones:
+        pb.custom_shape = None
+        pb.matrix_basis = Matrix()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for o in stray:  # the importer's bone-shape Icosphere
+        if o.name in bpy.data.objects and not any(pb.custom_shape is o for pb in arm.pose.bones):
+            bpy.data.objects.remove(o)
+    # 3. Bone lengths: reach the first child; tips get 60 % of their parent. Direction and roll are kept.
+    bpy.ops.object.mode_set(mode='EDIT')
+    ebs = arm.data.edit_bones
+    for eb in ebs:
+        eb.use_connect = False  # so a parent's new length never drags its child
+    order = sorted(ebs, key=lambda e: len(e.parent_recursive))
+    for eb in order:
+        kids = [c for c in eb.children if (c.head - eb.head).length > 1e-5]
+        if kids:
+            ln = min((c.head - eb.head).length for c in kids)
+        elif eb.parent is not None:
+            ln = eb.parent.length * 0.6
+        else:
+            ln = eb.length
+        ln = max(ln, 0.003)
+        roll = eb.roll
+        eb.length = ln
+        eb.roll = roll
+    bpy.ops.object.mode_set(mode='OBJECT')
+    arm.data.display_type = 'OCTAHEDRAL'
+    arm.show_in_front = True
+    context.view_layer.update()
 
 
 def finish_setup(op, context, arm):
