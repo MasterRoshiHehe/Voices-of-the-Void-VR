@@ -176,6 +176,39 @@ int main() {
         r.tick(in); in.at_ray = false; in.target_ok = false; r.tick(in);
         CHECK(r.m.state() == St::Masked);
     }
+    // grip spots: suitcase-like bounds (25 wide in X, 15 deep in Y, 40 tall in Z, mesh origin at the bottom)
+    {
+        for (int mir : {1, -1}) {
+            const HandleGrip g = handle_grip({-12.5f, -7.5f, 0}, {12.5f, 7.5f, 40}, {1, 1, 1}, 2, mir, M{});
+            CHECK(near_eq(g.spot.x, 0) && near_eq(g.spot.y, 0) && near_eq(g.spot.z, 38));
+            CHECK(near_eq(len(g.rel.x), 1) && near_eq(len(g.rel.y), 1) && near_eq(len(g.rel.z), 1));
+            CHECK(near_eq(dot(cross(g.rel.x, g.rel.y), g.rel.z), 1));                 // a proper rotation
+            CHECK(near_eq(std::fabs(dot(mv(g.rel, {1, 0, 0}), bar_axis(mir))), 1));   // bar (prop X) along the grip
+            const V body = mv(g.rel, {0, 0, -1});                                      // body below the bar
+            CHECK(body.x > 0.9f && near_eq(dot(body, bar_axis(mir)), 0));             // hangs along the fingers
+        }
+        // deeper than wide: the bar follows the longer horizontal side (Y)
+        const HandleGrip g2 = handle_grip({-5, -20, -10}, {5, 20, 10}, {2, 1, 1}, 2, 1, M{});
+        CHECK(near_eq(std::fabs(dot(mv(g2.rel, {0, 1, 0}), bar_axis(1))), 1));
+        CHECK(near_eq(g2.spot.z, 8));
+        // of the two ways round, the one nearer the current rotation
+        const HandleGrip a = handle_grip({-12.5f, -7.5f, 0}, {12.5f, 7.5f, 40}, {1, 1, 1}, 2, 1, M{});
+        const HandleGrip b = handle_grip({-12.5f, -7.5f, 0}, {12.5f, 7.5f, 40}, {1, 1, 1}, 2, 1, mm(a.rel, from_rot({0, 20, 5})));
+        CHECK(angle_between(a.rel, b.rel) < 0.1f);
+        const M other_z = mm(a.rel, from_rot({0, 180, 0}));   // turned 180 about the hang axis
+        const HandleGrip c = handle_grip({-12.5f, -7.5f, 0}, {12.5f, 7.5f, 40}, {1, 1, 1}, 2, 1, other_z);
+        CHECK(angle_between(c.rel, other_z) < 0.1f && angle_between(c.rel, a.rel) > 179.f);
+        // the hold target puts the grip spot at the hand: spot -> G, centre of mass offset by the turned difference
+        const M hand = from_rot({10, 40, -20});
+        const V G{100, 50, 20}, com{0, 0, 15};
+        const V T = hold_target(G, hand, a.rel, com, a.spot);
+        const V spot_w = add(T, mv(mm(hand, a.rel), sub(a.spot, com)));
+        CHECK(near_eq(spot_w.x, G.x, 0.01f) && near_eq(spot_w.y, G.y, 0.01f) && near_eq(spot_w.z, G.z, 0.01f));
+        CHECK(in_list("prop_a_C, prop_container_suitcase_C", "prop_container_suitcase_C"));
+        CHECK(!in_list("prop_container_suitcase_C2", "prop_container_suitcase_C"));
+        CHECK(!in_list("prop_container_suitcase_C", "prop_container_suitcase"));
+        CHECK(!in_list("", "x") && !in_list("a", ""));
+    }
     if (fails) { std::printf("grab_test: %d failure(s)\n", fails); return 1; }
     std::printf("grab_test: all passed\n");
     return 0;

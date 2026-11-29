@@ -860,6 +860,12 @@ private:
             g.arm_ms = num("pull_arm_ms", g.arm_ms);
             g.pull_s = std::clamp(num("pull_time_s", g.pull_s), 0.05f, 3.f);
             grab_.log_probe = num("grab_log", 1) != 0;
+            g.grip_spot = num("grab_grip", 1) != 0;
+            g.handle_depth = std::clamp(num("grab_handle_depth", g.handle_depth), 0.f, 20.f);
+            {   // grab_handles=class,class (text, not a menu row)
+                auto pos = text.find("grab_handles=");
+                if (pos != std::string::npos) { pos += 13; g.handles = text.substr(pos, text.find('\n', pos) == std::string::npos ? std::string::npos : text.find('\n', pos) - pos); }
+            }
         }
         touch_on_ = num("touch_on", 1) != 0;
         touch_block_use_ = num("touch_block_use", 1) != 0;

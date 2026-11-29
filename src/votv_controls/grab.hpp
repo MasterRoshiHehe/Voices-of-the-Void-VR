@@ -84,6 +84,68 @@ inline float box_dist(V p, V origin, V ext) {
 }
 
 // Middle of the three half extents: the size the hand wraps around (bottle 3x3x12 -> 3, board 1x20x30 -> 20).
+// ---- grip spots (user 2026-11-29: the luggage is held by its bottom, "I should be holding the handle") ----
+// The game's physics handle holds a prop by its centre of mass. A grip spot is the point of the prop that sits in
+// the hand instead; GrabGlue moves the hold target so that spot, not the centre, stays at the hand.
+//   handle props (grab_handles list, e.g. the suitcase): the bar on top of the mesh bounds (Z max - grab_handle_depth,
+//     centred), running along the longer horizontal axis, held in the flashlight power grip with the body hanging
+//     away along the fingers (hand +X), like carrying a case.
+//   everything else: the prop's surface point closest to the palm when it was taken (or caught), so it stays held
+//     where the hand took it.
+inline V cross(V a, V b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline V norm(V a) { const float l = len(a); return l > 1e-6f ? mul(a, 1.f / l) : V{1, 0, 0}; }
+
+// Hand-mesh space (cm, before the component scale): +X fingers, -Z palm side, +Y right; mirror = -1 on the left
+// hand. The flashlight power grip (handsp_hold_*, src/handmesh/grip_fit, votv_hands.lua GRIP) closes around a bar
+// through this point, tilted 20 deg (index end towards the fingers).
+constexpr float kBarX = 6.f, kBarZ = -3.67f, kBarTiltDeg = 20.f;
+inline V bar_axis(int mirror) { return norm({-std::sin(kBarTiltDeg * kDeg), (float)mirror * std::cos(kBarTiltDeg * kDeg), 0}); }
+
+struct HandleGrip { V spot; M rel; };   // spot: component space (cm, scaled); rel: prop rotation in the hand frame
+// bmin/bmax: the static mesh's local bounds (unscaled), scale: the component scale, cur: the prop's current
+// rotation in the hand frame (of the two ways round the bar, the one nearer to it is taken).
+inline HandleGrip handle_grip(V bmin, V bmax, V scale, float depth, int mirror, const M& cur) {
+    const V lo{bmin.x * scale.x, bmin.y * scale.y, bmin.z * scale.z}, hi{bmax.x * scale.x, bmax.y * scale.y, bmax.z * scale.z};
+    HandleGrip g;
+    g.spot = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, std::max(hi.z - depth, (lo.z + hi.z) * 0.5f)};
+    const V e1 = std::fabs(hi.x - lo.x) >= std::fabs(hi.y - lo.y) ? V{1, 0, 0} : V{0, 1, 0};   // bar along the longer side
+    const V e3{0, 0, -1};                                                                    // body hangs below the bar
+    const V e2 = cross(e3, e1);
+    const V a = bar_axis(mirror);
+    const V d = norm(sub(V{1, 0, 0}, mul(a, a.x)));                                          // fingers, square to the bar
+    float best = 1e9f;
+    for (float sgn : {1.f, -1.f}) {
+        const V h1 = mul(a, sgn), h3 = d, h2 = cross(h3, h1);
+        // rel maps prop-local axes to hand-local: rel * e_i = h_i  (rel = H * E^T)
+        const M H{h1, h2, h3};
+        const M Et{{e1.x, e2.x, e3.x}, {e1.y, e2.y, e3.y}, {e1.z, e2.z, e3.z}};
+        const M r = mm(H, Et);
+        const float ang = angle_between(r, cur);
+        if (ang < best) { best = ang; g.rel = r; }
+    }
+    return g;
+}
+
+// Hold target for the centre of mass: hand spot G (world), hand rotation, prop rotation in the hand, the centre of
+// mass and the grip spot in component space.
+inline V hold_target(V G, const M& hand, const M& rel, V com_local, V spot_local) {
+    return add(G, mv(mm(hand, rel), sub(com_local, spot_local)));
+}
+
+inline bool in_list(const std::string& list, const std::string& name) {
+    if (name.empty()) return false;
+    size_t i = 0;
+    while (i < list.size()) {
+        while (i < list.size() && (list[i] == ',' || list[i] == ' ' || list[i] == ';')) ++i;
+        size_t j = i;
+        while (j < list.size() && list[j] != ',' && list[j] != ' ' && list[j] != ';' && list[j] != '\r' && list[j] != '\n') ++j;
+        if (j > i && list.compare(i, j - i, name) == 0) return true;
+        if (j < list.size() && (list[j] == '\r' || list[j] == '\n')) break;
+        i = j;
+    }
+    return false;
+}
+
 inline float mid_extent(V ext) {
     float a[3] = {std::fabs(ext.x), std::fabs(ext.y), std::fabs(ext.z)};
     std::sort(a, a + 3);
@@ -105,6 +167,9 @@ struct Settings {
     float flick_cms = 120;        // pull_flick_cms: hand speed towards the head that pulls
     float arm_ms = 120;           // pull_arm_ms: ignore motion this long after the grip press
     float pull_s = 0.45f;         // pull_time_s: flight time to the hand
+    bool grip_spot = true;        // grab_grip: hold props by their grip spot (handle / where the hand took them)
+    std::string handles = "prop_container_suitcase_C";   // grab_handles: classes held by the bar on top
+    float handle_depth = 2;       // grab_handle_depth: bar centre below the top of the bounds (cm)
     bool far_carry = false;       // grab_far_carry: 1 = old far carry (the game's floating hold) when the pull is off
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp

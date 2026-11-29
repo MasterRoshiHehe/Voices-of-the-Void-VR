@@ -254,6 +254,8 @@ inline void build_rows(Menu& m) {
     pct("grab_pose", "Big object curl", "grab_curl_large", 0.3f, "How far the fingers close around a big object (a box). Less opens the hand more.");
     num("grab_pose", "Small size", "grab_size_small", 1.5f, 0.5f, 10, 0.5f, "%.1f cm", "Objects this thick or thinner get the small curl (half-size of the object's middle side).");
     num("grab_pose", "Big size", "grab_size_large", 12, 3, 50, 1, "%.0f cm", "Objects this thick or bigger get the big curl; sizes between blend.");
+    tog("grab_pose", "Hold by grip spot", "grab_grip", 1, "On: an object stays in your hand where you took it, and the suitcase hangs from its handle. Off: its middle sits in front of the hand (Held distance).");
+    { Row& r = num("grab_pose", "Handle depth", "grab_handle_depth", 2, 0, 10, 0.5f, "%.1f cm", "How far below the top of a handle object the hand closes (the bar's middle)."); r.dev = true; }
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

@@ -100,19 +100,40 @@ public:
         if (o.mask) p.buttons &= ~use_bit;
         if (o.e_down && use_key) use_key(true);
         if (o.e_up && use_key) use_key(false);
-        aim(o.aim, palm, hd, have_head);
         if (o.haptic > 0) buzz(use_side, o.haptic);
 
         // in the hand / in flight: the game's carry reads grabLen and grabTargetRotation on its next tick
         const bool heavy = pawn != nullptr && pawn->get_bool_property(L"grabsHeavy");
+        bool locked = false;
+        V3 lock_s, lock_t;
         if (pawn != nullptr && in.grabbing && !heavy) {
             if (o.pull == 0) begin_carry(pawn, grabbing, true);
-            if (o.hold_begin) { begin_carry(pawn, grabbing, false); capture_rel(pawn, fx, fy, fz); }
+            if (o.hold_begin) {
+                begin_carry(pawn, grabbing, false);
+                capture_rel(pawn, fx, fy, fz);
+                if (have_hand) setup_grip(pawn, grabbing, use_side, palm, fx, fy, fz, hands);
+            }
             if (o.pull > 0) set_len(pawn, pull_d0_ + (hold_len_ - pull_d0_) * o.pull);
-            if (o.hold) { set_len(pawn, hold_len_); if (have_hand) turn_with_hand(pawn, fx, fy, fz); }
-        }
+            if (o.hold) {
+                if (have_hand) turn_with_hand(pawn, fx, fy, fz);
+                V3 T;
+                if (have_hand && have_head && hold_spot(use_side, palm, fx, fy, fz, hands, T)) {
+                    // the game's carry target = camera manager + forward x grabLen: aim it from behind the target
+                    // (from the head side, so the look ray still runs through what is held) and set grabLen to reach it
+                    V3 d = T - hd;
+                    float dl = std::sqrt(d.dot(d));
+                    const V3 dir = dl > 5.f ? d * (1.f / dl) : fx;
+                    const float L = std::max(dl, 20.f);
+                    lock_s = T - dir * L; lock_t = T; locked = true;
+                    set_len(pawn, L);
+                } else set_len(pawn, hold_len_);
+            }
+        } else grip_ = {};
+        if (!o.hold) grip_.on = grip_.on && in.grabbing;
+        aim(o.aim, palm, hd, have_head, locked ? &lock_s : nullptr, &lock_t);
         float curl[5];
-        if (o.pose == grab::Pose::Grab) { for (float& c : curl) c = curl_; curl[0] = curl_ * 0.8f; hands.set_override(use_side, true, curl); }
+        if (o.pose == grab::Pose::Grab && grip_.on && grip_.handle) { for (float& c : curl) c = 1.f; hands.set_override(use_side, true, curl, true); }
+        else if (o.pose == grab::Pose::Grab) { for (float& c : curl) c = curl_; curl[0] = curl_ * 0.8f; hands.set_override(use_side, true, curl); }
         else if (o.pose == grab::Pose::Open) { for (float& c : curl) c = 0.05f; hands.set_override(use_side, true, curl); }
         else hands.set_override(use_side, false, nullptr);
         if (m.state() == grab::St::Idle || m.state() == grab::St::Pass) target_actor_ = target_comp_ = nullptr;
@@ -131,6 +152,8 @@ private:
     float prev_head_d_ = 0, turn_s_ = 0, close_s_ = 0;
     float hold_len_ = 10, pull_d0_ = 100, curl_ = 0.8f, size_ = 5;
     grab::M rel_;
+    struct GripSpot { bool on = false, handle = false; grab::V spot, com; };   // component space (cm, scaled)
+    GripSpot grip_;
 
     bool is_player(API::UObject* pawn) {
         if (player_cls_ == nullptr) player_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/main/mainPlayer.mainPlayer_C");
@@ -270,8 +293,15 @@ private:
 
     // Look-ray lock: near pick-ups aim from a point between the head and the prop (outside the prop, past the
     // hand), pulls aim from the hand. Sent every tick while on (votv_hand_aim.lua drops a lock older than 0.25 s).
-    void aim(bool on, V3 palm, V3 hd, bool have_head) {
+    void aim(bool on, V3 palm, V3 hd, bool have_head, const V3* hold_s = nullptr, const V3* hold_t = nullptr) {
         V3 o, e; float r = 0;
+        if (!on && hold_s != nullptr && hold_t != nullptr) {   // held by a grip spot: carry target lock
+            char b[160];
+            snprintf(b, sizeof b, "%.2f %.2f %.2f %.2f %.2f %.2f", hold_s->x, hold_s->y, hold_s->z, hold_t->x, hold_t->y, hold_t->z);
+            API::get()->dispatch_lua_event("votv_aim", b);
+            aiming_ = true;
+            return;
+        }
         if (on && alive(target_comp_) && bounds(target_comp_, o, e, r)) {
             char b[160];
             if (!m.far_target() && have_head) {
@@ -316,6 +346,62 @@ private:
         Call c(gr, L"K2_GetComponentRotation");
         if (!alive(gr) || !c.run() || !c.get(L"ReturnValue", cur)) { rel_ = {}; return; }
         rel_ = grab::mtm(grab::M{gv(fx), gv(fy), gv(fz)}, grab::from_rot(cur));
+    }
+    template <class T> static bool ret(API::UObject* o, const wchar_t* fn, T& v) {
+        Call c(o, fn);
+        return c.run() && c.get(L"ReturnValue", v);
+    }
+    static std::string class_of(API::UObject* o) {
+        if (!alive(o) || o->get_class() == nullptr) return "";
+        std::wstring w = o->get_class()->get_fname()->to_string();
+        return std::string(w.begin(), w.end());
+    }
+    // Where the held prop sits in the hand (grab.hpp grip spots): a listed handle prop by the bar on top of its mesh
+    // bounds (also turned to hang from the grip), anything else by its surface point nearest the palm right now.
+    void setup_grip(API::UObject* pawn, API::UObject* comp, int side, V3 palm, V3 fx, V3 fy, V3 fz, handmesh::HandMeshes& hands) {
+        grip_ = {};
+        if (!m.s.grip_spot || !alive(comp)) return;
+        V3 L, S, com; grab::Rot rc{};
+        if (!ret(comp, L"K2_GetComponentLocation", L) || !ret(comp, L"K2_GetComponentRotation", rc) || !ret(comp, L"K2_GetComponentScale", S)) return;
+        { Call c(comp, L"GetCenterOfMass"); if (!c.run() || !c.get(L"ReturnValue", com)) return; }   // BoneName None
+        const grab::M R = grab::from_rot(rc);
+        grip_.com = grab::mtv(R, grab::sub(gv(com), gv(L)));
+        const std::string cls = class_of(obj_prop(pawn, L"grabbing_actor"));
+        char b[200];
+        if (grab::in_list(m.s.handles, cls)) {
+            Call c(comp, L"GetLocalBounds");
+            V3 mn{}, mx{};
+            if (c.run() && c.get(L"Min", mn) && c.get(L"Max", mx) && (mx.x > mn.x || mx.z > mn.z)) {
+                const grab::HandleGrip g = grab::handle_grip(gv(mn), gv(mx), gv(S), m.s.handle_depth, hands.mirror(side), rel_);
+                rel_ = g.rel;
+                grip_.spot = g.spot; grip_.handle = true; grip_.on = true;
+                snprintf(b, sizeof b, "grab: %s held by its handle (bounds %.0f..%.0f, %.0f..%.0f, %.0f..%.0f; spot %.1f %.1f %.1f; centre of mass %.1f %.1f %.1f)",
+                         cls.c_str(), mn.x, mx.x, mn.y, mx.y, mn.z, mx.z, g.spot.x, g.spot.y, g.spot.z, grip_.com.x, grip_.com.y, grip_.com.z);
+                if (event) event(b);
+                return;
+            }
+            if (event) event("grab: " + cls + " is a handle prop but has no mesh bounds; held where taken");
+        }
+        Call c(comp, L"GetClosestPointOnCollision");
+        V3 pt{}; float d = -1;
+        if (!c.ok() || !c.set(L"Point", palm) || !c.run() || !c.get(L"OutPointOnBody", pt) || !c.get(L"ReturnValue", d) || d < 0) {
+            if (event) event("grab: " + cls + " has no collision point near the palm; held on the hand ray");
+            return;
+        }
+        grip_.spot = grab::mtv(R, grab::sub(gv(pt), gv(L)));
+        grip_.on = true;
+        snprintf(b, sizeof b, "grab: %s held where taken (%.1f cm from the palm; spot %.1f %.1f %.1f)", cls.c_str(), d, grip_.spot.x, grip_.spot.y, grip_.spot.z);
+        if (event) event(b);
+        (void)fx; (void)fy; (void)fz;
+    }
+    // Where the centre of mass must go so the grip spot is at the hand (palm, or the power grip's bar).
+    bool hold_spot(int side, V3 palm, V3 fx, V3 fy, V3 fz, handmesh::HandMeshes& hands, V3& T) {
+        if (!grip_.on) return false;
+        V3 G = palm;
+        if (grip_.handle && !hands.mesh_world(side, V3{grab::kBarX, 0, grab::kBarZ}, G)) return false;
+        const grab::V t = grab::hold_target(gv(G), grab::M{gv(fx), gv(fy), gv(fz)}, rel_, grip_.com, grip_.spot);
+        T = V3{t.x, t.y, t.z};
+        return true;
     }
     void turn_with_hand(API::UObject* pawn, V3 fx, V3 fy, V3 fz) {
         const grab::Rot r = grab::to_rot(grab::mm(grab::M{gv(fx), gv(fy), gv(fz)}, rel_));

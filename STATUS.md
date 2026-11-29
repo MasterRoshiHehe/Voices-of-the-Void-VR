@@ -80,6 +80,16 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-29 Claude (hand-pickup thread): grip spots, suitcase held by its handle (feature/hand-pickup), not run in game
+
+- Changed: grab.hpp (handle_grip, hold_target, in_list + tests), grab_game.hpp (setup_grip/hold_spot), hand_mesh.hpp
+  (set_override bar = flashlight power grip, mesh_world), keys grab_grip=1, grab_handle_depth=2, grab_handles (classes).
+- How: suitcase mesh has no sockets (dumps _pak suitcase.uasset), so a handle prop's grip = top-centre of
+  StaticMeshComponent.GetLocalBounds (Z max - depth), bar along the longer horizontal side, case hanging along the fingers.
+  Other props: GetClosestPointOnCollision(palm) at take/catch = held where taken. Hold: COM target = spot at the hand,
+  sent as a votv_aim lock (head side -> target) + grabLen, because the game's carry target is camera manager + fwd x grabLen.
+- Issues: handle assumed at +Z (COMNudge -25 Z = heavy bottom); bar pose fitted to the 3.2 cm flashlight barrel.
+
 ### 2026-11-29 Claude (hand-pickup thread): hand pickup + Alyx-style pull (feature/hand-pickup), not run in game
 
 - Changed: new `src/votv_controls/grab.hpp` (state machine + rotator math, `grab_test`), `grab_game.hpp` (game side), hooks in
