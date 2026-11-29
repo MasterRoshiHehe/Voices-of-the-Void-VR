@@ -1,7 +1,7 @@
 // In-headset settings menu: rows/pages table, navigation, values, user override file, draw list.
 // No UEVR or engine code here (menu_panel.hpp draws it, votv_controls.cpp feeds input and applies changes),
 // so settings_menu_test.cpp runs it offline. Design follows the user's Sims 4 VR menu (handoff 2026-11-29):
-// B opens, B/Y back (closes on the first page), right stick up/down picks a row, left/right changes, A presses,
+// left grip + B opens, B/Y back (closes on the first page), right stick up/down picks a row, left/right changes, A presses,
 // laser + trigger on rows/arrows/Close. Changes apply live, are saved to the user override file a second after
 // the last change, and win over the shipped scripts\votv_controls.txt.
 #pragma once

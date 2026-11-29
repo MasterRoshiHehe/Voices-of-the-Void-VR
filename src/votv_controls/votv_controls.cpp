@@ -318,18 +318,17 @@ public:
     }
 
     // ---- in-headset settings menu (settings_menu.hpp rows/logic, menu_panel.hpp drawing) ----
-    // Hold B (vrmenu_hold_ms) opens it; a shorter B press is still the game's drop. While open the menu owns the
+    // Left grip + B opens it (user 2026-11-29 18:32; replaces hold-B, which kept B's drop until release). Plain B is
+    // the game's drop again at once; layer + B (was offhand) now only opens the menu. While open the menu owns the
     // right stick, A, B, Y and the right trigger (laser click); the left stick still walks.
     void menu_tick(votv::PadState& p, double t) {
         const bool b = (p.buttons & votv::PAD_B) != 0, y = (p.buttons & votv::PAD_Y) != 0, a = (p.buttons & votv::PAD_A) != 0;
-        const float hold_ms = menu_num("vrmenu_hold_ms", 500);
         if (!menu_.is_open()) {
-            if (b && !b_was_) { b_t_ = t; b_used_ = false; }
-            if (b && !b_used_ && t - b_t_ >= hold_ms) { b_used_ = true; menu_open(t); }
-            if (!b && b_was_ && !b_used_) b_tap_until_ = t + 80;   // short press: hand B to the game as a tap
+            const bool grip = (p.buttons & votv::PAD_LSHOULDER) != 0;
+            if (b && !b_was_ && grip) { b_used_ = true; menu_open(t); }
+            if (!b) b_used_ = false;
             b_was_ = b;
-            if (b || b_tap_until_ <= t) p.buttons &= ~votv::PAD_B;
-            if (!b && b_tap_until_ > t) p.buttons |= votv::PAD_B;
+            if (b_used_) p.buttons &= ~votv::PAD_B;   // the opening (or closing) B press never reaches the game
             if (!menu_.is_open()) { menu_save_if_due(t); return; }
         } else {
             if (b && !b_was_) b_used_ = false;
@@ -513,7 +512,7 @@ private:
     V3h eye_[2]{};
     float eye_yaw_[2]{};
     double laser_log_t_{0};
-    double head_t_{-1e9}, b_t_{0}, b_tap_until_{0}, menu_save_due_{0};
+    double head_t_{-1e9}, menu_save_due_{0};
     bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;

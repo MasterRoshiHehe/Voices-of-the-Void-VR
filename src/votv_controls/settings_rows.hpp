@@ -120,7 +120,6 @@ inline void build_rows(Menu& m) {
     num("menu", "Sideways", "vrmenu_right", 0, -60, 60, 2, "%.0f cm", "More opens the menu to your right, less to your left. Next time it opens.");
     num("menu", "Width", "vrmenu_width", 62, 30, 120, 2, "%.0f cm", "Menu size. Next time it opens.");
     num("menu", "Tilt", "vrmenu_tilt", 0, -45, 45, 5, "%.0f deg", "Leans the top of the menu away from you (more) or towards you (less). Next time it opens.");
-    num("menu", "Hold B to open", "vrmenu_hold_ms", 500, 200, 2000, 50, "%.0f ms", "How long B must be held to open this menu. A shorter press of B still drops the held object.");
     tog("menu", "Laser beam", "vrmenu_beam", 1, "Off hides the laser beam (the dot on the menu stays).");
     act("menu", "Place it here now", kActReplace, "Moves the open menu in front of you with the values above.");
 
