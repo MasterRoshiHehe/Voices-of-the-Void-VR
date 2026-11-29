@@ -78,7 +78,7 @@ struct Store {
         return out;
     }
     std::string user_text() const {
-        std::string out = "# VOTV VR: your settings from the in-headset menu (hold B). These win over scripts\\votv_controls.txt.\n"
+        std::string out = "# VOTV VR: your settings from the in-headset menu (left grip + B). These win over scripts\\votv_controls.txt.\n"
                           "# Written by votv_controls.dll a second after the last change; delete a line to go back to the default.\n";
         for (const auto& [k, v] : user) out += k + "=" + v + "\n";
         return out;

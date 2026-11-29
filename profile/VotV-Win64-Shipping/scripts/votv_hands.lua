@@ -19,7 +19,7 @@ local function log(s) pcall(function() uevr.params.functions.log_info("[votv-han
 
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
-              flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 18.3, flash_hold_tilt = 20,
+              flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 18.3, flash_hold_tilt = 20, flash_hold_pitch = 0, flash_hold_yaw = 0, flash_hold_roll = 0,
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3,
               -- body holster, glow, lit lens, self-blind (flashlight thread 2026-11-29; see the block above make_holster)
               flash_holster = 1, flash_holster_x = 12, flash_holster_y = -20, flash_holster_z = -55, flash_holster_pitch = -75,
@@ -410,7 +410,10 @@ local function light_on_hand(side)
     local h = struct("ScriptStruct /Script/Engine.HitResult")
     local s, k = math.sin(math.rad(cfg.flash_hold_tilt)), math.cos(math.rad(cfg.flash_hold_tilt))
     st.light:K2_SetRelativeLocation(vec(GRIP.x + s * cfg.flash_hold_beam, -m * k * cfg.flash_hold_beam, GRIP.z), false, h, false)
-    st.light:K2_SetRelativeRotation(rot(0, -m * (90 - cfg.flash_hold_tilt), 0), false, h, false)
+    local r = rot(0, -m * (90 - cfg.flash_hold_tilt), 0)
+    -- flash_hold_pitch/yaw/roll: extra turn set in the in-headset menu (Flashlight > Held flashlight); mirrored for the left hand
+    if kml then r = kml:ComposeRotators(rot(cfg.flash_hold_pitch, m * cfg.flash_hold_yaw, m * cfg.flash_hold_roll), r) end
+    st.light:K2_SetRelativeRotation(r, false, h, false)
 end
 
 local function make_poly_hand(pawn, side)

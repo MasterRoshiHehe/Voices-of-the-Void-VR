@@ -55,11 +55,11 @@ inline void build_rows(Menu& m) {
     // ---- hands (votv_hands.lua frame offsets; PolyOne mesh offsets)
     page("hands", "Hand placement", "main");
     tog("hands", "Show hands", "hands_show", 1, "Off hides the VR hands.");
-    cm("hands", "Forward / back", "hands_x", -8, "More moves both hands forward along the controllers, less pulls them back.");
-    cm("hands", "Out / in", "hands_y", 2, "More moves both hands outwards (away from each other), less inwards.");
-    cm("hands", "Up / down", "hands_z", 0, "More moves both hands up, less down.");
+    cm("hands", "Forward / back", "hands_x", 3, "More moves both hands forward along the controllers, less pulls them back.");
+    cm("hands", "Out / in", "hands_y", 3, "More moves both hands outwards (away from each other), less inwards.");
+    cm("hands", "Up / down", "hands_z", 1.5, "More moves both hands up, less down.");
     num("hands", "Size", "hands_scale", 0.88f, 0.5f, 1.5f, 0.01f, "%.0f %%", "Bigger or smaller hands. 100 % is the model's own size.", 100);
-    cm("hands", "Mesh forward / back", "handsp_x", -6, "Fine offset of the hand model inside the hand frame (forward / back). Mostly for lining up the grip.");
+    cm("hands", "Mesh forward / back", "handsp_x", -8, "Fine offset of the hand model inside the hand frame (forward / back). Mostly for lining up the grip.");
     cm("hands", "Mesh out / in", "handsp_y", 0, "Fine offset of the hand model inside the hand frame (outwards / inwards).");
     cm("hands", "Mesh up / down", "handsp_z", 0, "Fine offset of the hand model inside the hand frame (up / down).");
 
@@ -91,8 +91,8 @@ inline void build_rows(Menu& m) {
     page("point", "Pointing", "poses");
     tog("point", "Pointing pose", "touch_point", 1, "On: grip held with the trigger released points the index finger.");
     pct("point", "Trigger limit", "touch_point_trig", 0.3f, "Trigger pulled past this ends the pointing pose (fist).");
-    pct("point", "Other fingers curl", "touch_point_curl", 0.9f, "How curled the middle, ring and pinky fingers are while pointing.");
-    pct("point", "Thumb curl", "touch_point_thumb", 0.5f, "How curled the thumb is while pointing.");
+    pct("point", "Other fingers curl", "touch_point_curl", 0.98f, "How curled the middle, ring and pinky fingers are while pointing.");
+    pct("point", "Thumb curl", "touch_point_thumb", 0.72f, "How curled the thumb is while pointing.");
 
     page("hold_thumb", "Grip: thumb", "poses");
     deg("hold_thumb", "Thumb base", "handsp_hold_thumb", 0, "Thumb base joint bend while holding the flashlight.", 0);
@@ -139,19 +139,28 @@ inline void build_rows(Menu& m) {
     choice("flash", "Hand", "flash_hand", 0, {"Left", "Right"}, "Which hand holds the flashlight.");
     tog("flash", "Show the flashlight", "flash_model", 1, "Shows the game's flashlight model in your hand while the light is on.");
     tog("flash", "Hand grips it", "flash_hold", 1, "On: the hand closes around the flashlight (grip pose).");
-    cm("flash", "Grip forward / back", "flash_hold_x", 9, "Moves the held flashlight forward or back in the hand.");
-    cm("flash", "Grip out / in", "flash_hold_y", 0, "Moves the held flashlight outwards or inwards in the hand.");
-    cm("flash", "Grip up / down", "flash_hold_z", 2, "Moves the held flashlight up or down in the hand.");
-    deg("flash", "Grip tilt", "flash_hold_tilt", 20, "Tips the held flashlight forward (more) or back (less).");
+    link("flash", "Held flashlight", "flashheld", "Where the flashlight sits in your hand and how it is turned.");
     link("flash", "Body holster", "holster", "Where the flashlight hangs on your body, and how close the hand must be to grab it.");
     link("flash", "Light, glow and glare", "flashfx", "Brightness, the glowing lens, and being blinded by your own light.");
+
+    page("flashheld", "Held flashlight", "flash");
+    cm("flashheld", "Forward / back", "flash_hold_x", -11, "Moves the held flashlight forward or back in the hand.");
+    cm("flashheld", "Out / in", "flash_hold_y", -1.5f, "Moves the held flashlight outwards or inwards in the hand.");
+    cm("flashheld", "Up / down", "flash_hold_z", -0.5f, "Moves the held flashlight up or down in the hand.");
+    deg("flashheld", "Grip tilt", "flash_hold_tilt", 20, "Tips the barrel across the palm (hand and flashlight together, as in a real power grip).");
+    deg("flashheld", "Aim up / down", "flash_hold_pitch", 0, "Turns the flashlight (and its beam) up or down in the hand.");
+    deg("flashheld", "Aim left / right", "flash_hold_yaw", 0, "Turns the flashlight (and its beam) left or right in the hand (mirrored for the left hand).");
+    deg("flashheld", "Roll", "flash_hold_roll", 0, "Rolls the flashlight around its own barrel.");
+    num("flashheld", "Beam start", "flash_hold_beam", 19, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
 
     page("holster", "Body holster", "flash");
     tog("holster", "Holster", "flash_holster", 1, "On: grab the flashlight from your body with the grip and put it back there. Off: it is always in the hand.");
     cm("holster", "Forward / back", "flash_holster_x", 12, "Holster position ahead of your head (in your body's facing direction).");
-    cm("holster", "Right / left", "flash_holster_y", -20, "More moves the holster to your right, less to your left.");
+    cm("holster", "Right / left", "flash_holster_y", -8, "More moves the holster to your right, less to your left.");
     num("holster", "Down", "flash_holster_z", -55, -100, 20, 1, "%.0f cm", "Holster height relative to your head (more negative = lower).");
     deg("holster", "Hang angle", "flash_holster_pitch", -75, "How the stowed flashlight is tipped (beam pitch).");
+    deg("holster", "Hang turn", "flash_holster_yaw", 0, "Turns the stowed flashlight left or right.");
+    deg("holster", "Hang roll", "flash_holster_roll", 0, "Rolls the stowed flashlight around its barrel.");
     num("holster", "Grab distance", "flash_holster_r", 15, 3, 40, 1, "%.0f cm", "How close the hand must be to the holster for the grip to grab or stow it.");
     num("holster", "Body turn follow", "flash_holster_follow", 45, 0, 120, 5, "%.0f deg", "The holster turns with you once your head turns further than this from your body.");
     pct("holster", "Body turn settle", "flash_holster_settle", 0.5f, "How fast the holster settles back in front of your body while you look ahead (per second).");
@@ -159,14 +168,13 @@ inline void build_rows(Menu& m) {
 
     page("flashfx", "Light, glow and glare", "flash");
     num("flashfx", "Brightness", "flash_intensity", 500, 50, 5000, 50, "%.0f", "Light strength of the hand-held flashlight.");
-    num("flashfx", "Beam start", "flash_hold_beam", 18.3f, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
     tog("flashfx", "Lit lens", "flash_lit", 1, "On: the lens looks lit while the light is on (the game's own lit flashlight material).");
     tog("flashfx", "Lens glow", "flash_glow", 1, "A small light just ahead of the lens, so your hand and close things catch light.");
     num("flashfx", "Glow strength", "flash_glow_int", 150, 0, 2000, 10, "%.0f", "Strength of the lens glow light.");
     num("flashfx", "Glow radius", "flash_glow_radius", 30, 5, 200, 5, "%.0f cm", "How far the lens glow reaches.");
     tog("flashfx", "Self glare", "flash_blind", 1, "On: shining the flashlight into your own face blinds you for a moment.");
     num("flashfx", "Glare strength", "flash_blind_ev", 5, 0, 10, 0.5f, "%.1f stops", "How much brighter the view gets at full glare.");
-    num("flashfx", "Glare cone", "flash_blind_cone", 15, 2, 60, 1, "%.0f deg", "How directly the beam must point at your eyes to glare.");
+    num("flashfx", "Glare cone", "flash_blind_cone", 12, 2, 60, 1, "%.0f deg", "How directly the beam must point at your eyes to glare.");
     num("flashfx", "Glare distance", "flash_blind_dist", 250, 20, 1000, 10, "%.0f cm", "Glare only when the flashlight is closer than this.");
 
     // ---- finger touch mod (votv_touch.lua + this plugin)
