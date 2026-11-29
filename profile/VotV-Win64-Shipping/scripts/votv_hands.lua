@@ -887,6 +887,16 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         do local ok2, e2 = pcall(update_holster, pawn, delta); if not ok2 and not st.holster_err then st.holster_err = true; log("holster error " .. tostring(e2)) end end
         do local ok2, e2 = pcall(update_blind, pawn, delta); if not ok2 and not st.blind_err then st.blind_err = true; log("glare error " .. tostring(e2)) end end
         pcall(hand_diag, delta)
+        -- lit lens: votv_controls.dll loads the material; pick it up by name, keep it referenced in model slot 1
+        if st.torch ~= nil and st.lit_mat == nil and cfg.flash_lit ~= 0 and st.t - (st.lit_t or 0) > 2 then
+            st.lit_t = st.t
+            st.lit_mat = find("MaterialInstanceConstant /Game/meshes/flashlight/inst_flashlight_lit.inst_flashlight_lit")
+            if st.lit_mat ~= nil then
+                pcall(function() st.torch:SetMaterial(1, st.lit_mat) end)
+                if st.light_on then pcall(function() st.torch:SetMaterial(0, st.lit_mat) end) end
+                log("flashlight: lit lens material found")
+            end
+        end
         if st.torch ~= nil and st.game_light ~= nil then
             -- holster: the model is on the body or in the hand whenever the flashlight is equipped
             local on = cfg.flash_model ~= 0 and ((holster_mode() and equipped(pawn)) or st.game_light:IsVisible())
