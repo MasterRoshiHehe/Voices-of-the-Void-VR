@@ -129,6 +129,7 @@ public:
             auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
             if (!msg.empty()) event("hands: " + msg);
             send_tips(t);
+            if (t - lit_t_ > 3000) { lit_t_ = t; load_lit_lens(); }
         }
         const bool driving = driver_active(t, p);
         if (driving) pad_t = t;
@@ -213,6 +214,38 @@ public:
             holster_grip_was_[side] = down;
             if (holster_masked_[side]) p.buttons &= ~bits[side];
         }
+    }
+
+    // The game's lit flashlight material (inst_flashlight_lit: mat_object with static switch useEmissive and
+    // tex_fleshlight_glow) isn't referenced by any Blueprint, so it's not in memory and UEVR Lua's soft-object load
+    // returns nothing (runs 18:16, 18:28). Loaded here with KismetSystemLibrary::LoadAsset_Blocking and a hand-built
+    // TSoftObjectPtr (FWeakObjectPtr 8, tag 4 + pad, FSoftObjectPath{FName, FString}); votv_hands.lua finds it by
+    // name and keeps it referenced from the flashlight model's material slot 1.
+    void load_lit_lens() {
+        static const wchar_t* kPath = L"/Game/meshes/flashlight/inst_flashlight_lit.inst_flashlight_lit";
+        if (lit_done_ || !flash_lit_) return;
+        if (API::get()->find_uobject(L"MaterialInstanceConstant /Game/meshes/flashlight/inst_flashlight_lit.inst_flashlight_lit") != nullptr) {
+            lit_done_ = true; event("flashlight: lit lens material in memory"); return;
+        }
+        if (++lit_tries_ > 5) { lit_done_ = true; event("flashlight: lit lens material could not be loaded"); return; }
+        auto* cls = API::get()->find_uobject<API::UClass>(L"Class /Script/Engine.KismetSystemLibrary");
+        if (cls == nullptr) return;
+        auto* cdo = cls->get_class_default_object();
+        auto* fn = cls->find_function(L"LoadAsset_Blocking");
+        if (cdo == nullptr || fn == nullptr) { lit_done_ = true; event("flashlight: LoadAsset_Blocking not found"); return; }
+        auto* pa = fn->find_property(L"Asset");
+        auto* pr = fn->find_property(L"ReturnValue");
+        if (pa == nullptr || pr == nullptr) { lit_done_ = true; event("flashlight: LoadAsset_Blocking params not found"); return; }
+        std::vector<uint8_t> buf(std::max(128, fn->get_properties_size()), 0);
+        struct SoftPtr { int32_t idx, serial, tag, pad; API::FName name; void* sub_data; int32_t sub_num, sub_max; };
+        static_assert(sizeof(SoftPtr) == 40, "TSoftObjectPtr layout");
+        SoftPtr sp{-1, 0, 0, 0, API::FName(kPath), nullptr, 0, 0};
+        std::memcpy(buf.data() + pa->get_offset(), &sp, sizeof(sp));
+        cdo->process_event(fn, buf.data());
+        API::UObject* got = nullptr;
+        std::memcpy(&got, buf.data() + pr->get_offset(), sizeof(got));
+        event(std::string("flashlight: lit lens load ") + (got != nullptr ? "ok" : "returned nothing") + " (try " + std::to_string(lit_tries_) + ")");
+        if (got != nullptr) lit_done_ = true;
     }
 
     // The game's look target (mainPlayer_C.lookAtActor, set by LookAtFunction from the aim ray) is a keypad.
@@ -536,6 +569,9 @@ private:
     bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true}, touch_block_aim_{true}, lookat_missing_logged_{false};
     API::UClass* lock_cls_{nullptr};
     float touch_block_cm_{30};
+    bool flash_lit_{true}, lit_done_{false};
+    int lit_tries_{0};
+    double lit_t_{0};
     bool flash_holster_{true}, holster_masked_[2]{}, holster_grip_was_[2]{}, holster_holding_[2]{};
     bool tip_near_[2]{}, grip_was_[2]{}, grip_masked_[2]{}, tip_fail_logged_[2]{};
     std::vector<API::UObject*> locks_;
@@ -625,6 +661,7 @@ private:
         s.run_latch = num("ctl_run_latch", 1) != 0;
         zero_pad_ = num("ctl_zero_pad", 1) != 0;
         flash_holster_ = num("flash_holster", 1) != 0 && num("flash_on", 1) != 0;
+        flash_lit_ = num("flash_lit", 1) != 0 && num("flash_on", 1) != 0;
         s.stick_flashlight = num("ctl_stick_flashlight", flash_holster_ ? 0.f : 1.f) != 0;
         auto& hs = hands_.s;
         hs.on = num("handsp_on", 1) != 0;
