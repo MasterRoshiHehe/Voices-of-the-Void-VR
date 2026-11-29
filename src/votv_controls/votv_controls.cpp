@@ -194,12 +194,12 @@ public:
             const int hand = side;   // pad bits here are physical (the mapper swaps for left-handed itself)
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !grip_was_[side]) {
-                const bool near = tip_near_[hand];
+                const bool tip_close = tip_near_[hand];
                 // user 17:30: keys must only be pressed by the finger, not by aiming at them and pressing grip (E)
                 const bool use_grip = side == (mapper_.s.left_handed ? 0 : 1);   // the grip that sends E
-                const bool aimed = !near && use_grip && touch_block_aim_ && looking_at_keypad();
-                grip_masked_[side] = touch_on_ && touch_block_use_ && (near || aimed);
-                if (grip_masked_[side]) event(std::string("touch: ") + (hand ? "right" : "left") + " grip kept from the game (" + (near ? "fingertip at a keypad" : "aimed at a keypad") + ")");
+                const bool aimed = !tip_close && use_grip && touch_block_aim_ && looking_at_keypad();
+                grip_masked_[side] = touch_on_ && touch_block_use_ && (tip_close || aimed);
+                if (grip_masked_[side]) event(std::string("touch: ") + (hand ? "right" : "left") + " grip kept from the game (" + (tip_close ? "fingertip at a keypad" : "aimed at a keypad") + ")");
             }
             if (!down) grip_masked_[side] = false;
             grip_was_[side] = down;
