@@ -90,11 +90,12 @@ struct HandSettings {
     int winding = 2;                         // triangle order sent to UE: 0 file, 1 flipped, 2 both (handsp_winding)
     int thumb_src = 0;                       // 0 = UEVR per-hand actions, 1 = XInput bit masks below
     uint16_t thumb_bits_r = 0x5080, thumb_bits_l = 0xA040;  // fallback masks (A|X|RTHUMB, B|Y|LTHUMB)
-    // Finger touch (user 2026-11-29: press keypad buttons with the index finger while the trigger is held):
-    // trigger held = pointing pose (index straight, other fingers and thumb curled). touch_point, touch_point_trig,
-    // touch_point_curl, touch_point_thumb.
+    // Finger touch (user 2026-11-29 16:58, correcting "trigger": "my finger to be pointing and then when I physically
+    // push my finger into the keypad it should register"): GRIP held with the trigger released = pointing pose (index
+    // straight, other fingers and thumb curled); pulling the trigger as well curls the index (fist).
+    // touch_point, touch_point_trig (trigger above this = not pointing), touch_point_curl, touch_point_thumb.
     bool point = true;
-    float point_trig = 0.5f, point_curl = 0.9f, point_thumb = 0.5f;
+    float point_trig = 0.3f, point_curl = 0.9f, point_thumb = 0.5f;
 };
 
 class HandMeshes {
@@ -179,8 +180,8 @@ public:
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
-            // pointing pose: on at point_trig, off 0.1 below it; not while holding the flashlight
-            const bool point = s.point && !hold && trig >= (h.point ? s.point_trig - 0.1f : s.point_trig);
+            // pointing pose: grip held, trigger below point_trig (0.05 hysteresis); not while holding the flashlight
+            const bool point = s.point && !hold && grip > 0.5f && trig < (h.point ? s.point_trig + 0.05f : s.point_trig);
             if (point != h.point) { h.point = point; msg += std::string(side ? "right" : "left") + (point ? " hand pointing; " : " hand not pointing; "); }
             if (point) {
                 target[0] = std::max(target[0], s.point_thumb);
@@ -221,6 +222,7 @@ private:
         }
         return nullptr;
     }
+public:
     static bool vec_call(API::UObject* o, const wchar_t* name, V3& out) {
         auto* fn = find_fn(o, name);
         if (fn == nullptr) return false;
@@ -231,6 +233,7 @@ private:
         std::memcpy(&out, buf.data() + rp->get_offset(), sizeof(V3));
         return true;
     }
+private:
     // Fingertip = the vertex mostly on the index finger's last bone that lies furthest from that bone's head.
     static void find_tip(Hand& h) {
         int bone = -1, seg = 0;

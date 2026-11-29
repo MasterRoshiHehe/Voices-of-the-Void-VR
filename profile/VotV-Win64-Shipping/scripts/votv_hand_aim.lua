@@ -17,7 +17,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_marker_box = 1, hand_hide_flat_marker = 1 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1 }
 local active = false
 
 local function parse_cfg(text)
@@ -148,6 +148,14 @@ local function update_marker(pawn, delta)
     if marker_t < 1 then return end
     marker_t = 0
     pcall(function() pawn.lookatBox:SetHiddenInGame(cfg.hand_marker_box == 0, false) end)
+    -- user 2026-11-29 16:58: the 10 cm box (game default extent 5) is too big; keep it a small point-like marker
+    -- (half-size hand_marker_cm; 0 = leave the game's size). Visual only: the box has no collision.
+    if cfg.hand_marker_cm > 0 then
+        pcall(function()
+            local e = pawn.lookatBox.BoxExtent
+            if e == nil or math.abs(e.X - cfg.hand_marker_cm) > 0.01 then pawn.lookatBox:SetBoxExtent(vec(cfg.hand_marker_cm, cfg.hand_marker_cm, cfg.hand_marker_cm), false) end
+        end)
+    end
     if cfg.hand_hide_flat_marker ~= 0 then
         ui_cls = ui_cls or find("WidgetBlueprintGeneratedClass /Game/umg/interfaces/ui_UI.ui_UI_C")
         if ui_cls == nil then return end

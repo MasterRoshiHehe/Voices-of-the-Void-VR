@@ -582,3 +582,11 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - New `votv_touch.lua`: keypads (`passwordLock_C`) within `touch_range` of a pointing tip; tip inside a key box (+`touch_margin`, +`touch_depth` along the face) presses it the way lookAt + actionOptionIndex do (same fields, same three guards, `inputNumber`). One press per entry (`touch_release` hysteresis), `touch_cooldown_ms` per keypad. Haptics off (`touch_haptic=0`). Log `[votv-touch] press key_N on passwordLock_X`.
 - On/off: `touch_on` (whole feature, live) and `touch_point` (pose) in scripts\votv_controls.txt. No VR debug menu exists in the mod yet (the hands debug panel was reverted; UEVR 1.05 gives neither Lua nor plugins a UI), so the toggle is a live setting until that menu is built.
 - Checked offline: Lua syntax + a mock keypad (tip into key_5 presses 5 once, acc presses -1 with isAcc, non-pointing tip does nothing). Plugin not compiled here (MSVC on the PC). Trigger still also sends LMB (`fire`), as before.
+
+### 2026-11-29 finger touch round 2 (feature/finger-touch-diag)
+- Run 2026-11-29_16-50-53 (user 16:54, "exact same as before"): build 16:45:22 loaded, right hand reached the pointing pose, but no `[votv-touch]` press/blocked line and no evidence why. Added diagnostics: keypad class/count, "fingertips arriving", nearest keypad/key every 1 s while pointing (Lua); plugin logs keypads in level and missing fingertip.
+- User 16:58 correction: pointing comes from GRIP (not trigger); a key registers only when the fingertip physically pushes into it; the big look-at box is too big.
+- Pointing pose now = grip held, trigger below `touch_point_trig` (0.3). Press = tip in front of a key's face last frame and through it now (`touch_face_only`, `touch_margin=0`, `touch_depth=0.2`); sliding in sideways does nothing. Mock-tested.
+- Right grip is E: a grip press that starts with that fingertip within `touch_block_cm` (30) of a keypad actor is kept from the game until released (`touch_block_use`), so E no longer presses the looked-at key while you finger-press. Same for the left grip (layer).
+- Look-at marker (`lookatBox`, game extent 5 = 10 cm cube) shrunk to half-size `hand_marker_cm` (1) in votv_hand_aim.lua; visual only (no collision). 0 = game size.
+- Hand placement offset (user's other note) left to the hands thread.
