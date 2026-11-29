@@ -28,7 +28,7 @@
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-touch] " .. tostring(s)) end) end
 
 local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0, touch_depth = 0.2, touch_release = 0.8, touch_face_only = 1,
-              touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1 }
+              touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1, touch_marker = 1, touch_marker_cm = 0.5 }
 
 local tips = {}          -- [side] = { p = bool, x, y, z }
 local function parse_cfg(text)
@@ -43,8 +43,13 @@ local tips_t, clock = -1, 0
 local function parse_tips(text)
     tips = {}
     tips_t = clock
-    for side, p, x, y, z in string.gmatch(text, "(%d) (%d) (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+);") do
-        tips[tonumber(side)] = { p = p == "1", x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+    -- "<side> <pointing> wx wy wz [lx ly lz];": world tip, then (newer plugin) the tip in the hand component's space
+    for entry in string.gmatch(text, "([^;]+);") do
+        local f = {}
+        for v in string.gmatch(entry, "%S+") do f[#f + 1] = tonumber(v) end
+        if #f >= 5 then
+            tips[f[1]] = { p = f[2] == 1, x = f[3], y = f[4], z = f[5], lx = f[6], ly = f[7], lz = f[8] }
+        end
     end
 end
 
@@ -56,9 +61,17 @@ pcall(function()
 end)
 
 local api = uevr.api
+-- Component lookup: the digit boxes' FNames are "Key_N" in the running game (mark 17-04-32: "...passwordLock_8.Key_5")
+-- although the dump spells the variables key_N, and run 17-10-59 only ever found key_acc/key_deny, so try both.
+local function key_comp(lock, k)
+    local c = nil
+    pcall(function() c = lock[k] end)
+    if c == nil then pcall(function() c = lock["K" .. k:sub(2)] end) end
+    return c
+end
 local KEYS = { "key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_acc", "key_deny" }
 
-local st = { prev = {}, locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
+local st = { markers = {}, marker_parent = {}, hand = {}, prev = {}, locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
 
 local function lock_class()
     if st.cls == nil then
@@ -100,7 +113,101 @@ local function in_box(comp, tip, grow_side, grow_depth)
     local face = math.abs(lx) <= ex and math.abs(lz) <= ez
     local inside = face and math.abs(ly) <= ey
     -- centred-ness (to pick one key if two overlap); in front = within the face outline but not yet pushed in
-    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2, face and not inside
+    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2, face and not inside, lx, ly, lz
+end
+
+-- Debug marker (user 17:05: the touch point does not line up with the finger): a small wire box at each computed
+-- fingertip, the same kind of box as the game's look-at marker, so the touch point can be seen in the headset.
+-- touch_marker=0 hides it; touch_marker_cm = half-size.
+local function find(path) local ok, o = pcall(function() return api:find_uobject(path) end); return ok and o or nil end
+local function struct(path) local c = find(path); return c and StructObject.new(c) or nil end
+local function vec(x, y, z) local v = struct("ScriptStruct /Script/CoreUObject.Vector"); v.X = x; v.Y = y; v.Z = z; return v end
+local function rot0() local v = struct("ScriptStruct /Script/CoreUObject.Rotator"); v.Pitch = 0; v.Yaw = 0; v.Roll = 0; return v end
+local kml, ksl = nil, nil
+local function fname(n)
+    if ksl == nil then local c = find("Class /Script/Engine.KismetStringLibrary"); if c then ksl = c:get_class_default_object() end end
+    return ksl:Conv_StringToName(n)
+end
+local function marker(side, tip)
+    local m = st.markers[side]
+    if cfg.touch_marker == 0 or tip == nil then
+        if m ~= nil and UEVR_UObjectHook.exists(m) then pcall(function() m:SetHiddenInGame(true, false) end) end
+        return
+    end
+    local pawn = api:get_local_pawn(0)
+    if pawn == nil then return end
+    if m == nil or not UEVR_UObjectHook.exists(m) or st.marker_pawn ~= pawn then
+        if kml == nil then local c = find("Class /Script/Engine.KismetMathLibrary"); if c then kml = c:get_class_default_object() end end
+        local cls = find("Class /Script/Engine.BoxComponent")
+        if cls == nil or kml == nil then return end
+        m = pawn:AddComponentByClass(cls, true, kml:MakeTransform(vec(0, 0, 0), rot0(), vec(1, 1, 1)), false)
+        if m == nil then return end
+        pcall(function() m:SetCollisionEnabled(0) end)
+        pcall(function() m:K2_DetachFromComponent(1, 1, 1, false) end)
+        st.markers[side] = m; st.marker_pawn = pawn
+        log("tip marker created for the " .. (side == 1 and "right" or "left") .. " hand")
+    end
+    pcall(function()
+        local c = cfg.touch_marker_cm
+        m:SetBoxExtent(vec(c, c, c), false)
+        m:SetHiddenInGame(false, false)
+        local hr = struct("ScriptStruct /Script/Engine.HitResult")
+        if tip.attached ~= nil then
+            -- ride on the hand (attachment), so it moves with it exactly whatever happens later in the frame
+            if st.marker_parent[side] ~= tip.attached then
+                m:K2_AttachToComponent(tip.attached, fname("None"), 0, 0, 0, false)   -- KeepRelative
+                st.marker_parent[side] = tip.attached
+            end
+            m:K2_SetRelativeLocation(vec(tip.lx, tip.ly, tip.lz), false, hr, true)
+        else
+            if st.marker_parent[side] ~= nil then m:K2_DetachFromComponent(1, 1, 1, false); st.marker_parent[side] = nil end
+            m:K2_SetWorldLocation(vec(tip.x, tip.y, tip.z), false, hr, true)
+        end
+    end)
+end
+
+-- The hand mesh components (ProceduralMeshComponent made by votv_hands.lua, BoundsScale 20/21 once the plugin has
+-- built them). Side = the one nearest that hand's world tip from the plugin. Rescanned every 2 s or when gone.
+local function hand_comps(pawn)
+    if st.hand_t ~= nil and st.t - st.hand_t < 2 and st.hands_ok then return end
+    st.hand_t = st.t
+    st.hand = {}
+    local cls = find("Class /Script/ProceduralMeshComponent.ProceduralMeshComponent")
+    if cls == nil then return end
+    local list = {}
+    pcall(function() list = UEVR_UObjectHook.get_objects_by_class(cls, false) or {} end)
+    local cands = {}
+    for _, c in ipairs(list) do
+        local ok = pcall(function()
+            local bs = c.BoundsScale
+            if bs ~= nil and bs > 19.5 and bs < 21.5 and c:GetOwner():get_address() == pawn:get_address() then table.insert(cands, c) end
+        end)
+    end
+    for side = 0, 1 do
+        local tip = tips[side]
+        if tip ~= nil then
+            local best, bd = nil, nil
+            for _, c in ipairs(cands) do
+                local l = c:K2_GetComponentLocation()
+                local d = dist2(l, tip)
+                if bd == nil or d < bd then best, bd = c, d end
+            end
+            st.hand[side] = best
+        end
+    end
+    st.hands_ok = st.hand[0] ~= nil or st.hand[1] ~= nil
+end
+
+-- Tip at the hand component's current transform (same formula as the plugin), so the press check and the marker use
+-- where the hand is at this tick, not where it was before the player moved/turned this frame.
+local function current_tip(side, tip)
+    local c = st.hand and st.hand[side]
+    if tip.lx == nil or c == nil or not UEVR_UObjectHook.exists(c) then return tip end
+    local l = c:K2_GetComponentLocation()
+    local fx, fy, fz, sc = c:GetForwardVector(), c:GetRightVector(), c:GetUpVector(), c:K2_GetComponentScale()
+    local a, b, d = tip.lx * sc.X, tip.ly * sc.Y, tip.lz * sc.Z
+    return { p = tip.p, lx = tip.lx, ly = tip.ly, lz = tip.lz, attached = c,
+             x = l.X + fx.X * a + fy.X * b + fz.X * d, y = l.Y + fx.Y * a + fy.Y * b + fz.Y * d, z = l.Z + fx.Z * a + fy.Z * b + fz.Z * d }
 end
 
 local function haptic(side)
@@ -147,11 +254,12 @@ local function touch(side, tip)
     local r2 = cfg.touch_range ^ 2
     local best = nil
     local diag = cfg.touch_log ~= 0 and st.t - st.diag_t > 1
+    local close = cfg.touch_log ~= 0 and st.t - (st.close_t or -1) > 0.25
     local near = nil
     for _, lock in ipairs(st.locks) do
         if UEVR_UObjectHook.exists(lock) and dist2(lock:K2_GetActorLocation(), tip) < r2 then
             for _, k in ipairs(KEYS) do
-                local comp = lock[k]
+                local comp = key_comp(lock, k)
                 if comp ~= nil then
                     local inside, c = in_box(comp, tip, cfg.touch_margin, cfg.touch_depth)
                     -- physical push (user 16:58): only a tip that was in front of this key last frame and now
@@ -160,15 +268,21 @@ local function touch(side, tip)
                         local _, _, front = in_box(comp, st.prev[side], cfg.touch_margin, cfg.touch_depth)
                         inside = front
                     end
-                    if diag then
+                    if diag or close then
                         local l = comp:K2_GetComponentLocation()
                         local d = math.sqrt(dist2(l, tip))
-                        if near == nil or d < near.d then near = { d = d, key = k } end
+                        if near == nil or d < near.d then near = { d = d, key = k, comp = comp } end
                     end
                     if inside and (best == nil or c < best.c) then best = { lock = lock, key = k, comp = comp, c = c } end
                 end
             end
         end
+    end
+    -- within 6 cm of a key: tip in that key box's own frame (cm; box is +-2 x, +-1 y (face axis), +-2 z), 4x a second
+    if close and near ~= nil and near.d < 6 then
+        st.close_t = st.t
+        local _, _, front, lx, ly, lz = in_box(near.comp, tip, 0, 0)
+        log(string.format("%s tip near %s: local x %.1f y %.1f z %.1f%s", side == 1 and "right" or "left", near.key, lx, ly, lz, front and " (in front of the face)" or ""))
     end
     if diag then
         st.diag_t = st.t
@@ -197,9 +311,13 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if st.t - st.scan_t > 2 then st.scan_t = st.t; scan() end
         if not st.tips_logged and next(tips) ~= nil then st.tips_logged = true; log("fingertips arriving from votv_controls.dll") end
         if #st.locks == 0 then return end
+        local pawn = api:get_local_pawn(0)
+        if pawn ~= nil then pcall(hand_comps, pawn) end
         for side = 0, 1 do
             local tip = tips[side]
+            if tip ~= nil then local ok2, t2 = pcall(current_tip, side, tip); if ok2 then tip = t2 end end
             if tip ~= nil then touch(side, tip) else st.held[side] = nil end
+            pcall(marker, side, tip)
             st.prev[side] = tip
         end
     end)

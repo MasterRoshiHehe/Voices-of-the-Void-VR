@@ -215,7 +215,7 @@ public:
 
     // Index fingertip in world space (cm) for votv_touch.lua. pointing = pose on and the index actually straight.
     // From the component's own location / axes / scale (plain FVector returns, no FTransform layout assumed).
-    bool tip_world(int side, V3& out, bool& pointing) {
+    bool tip_world(int side, V3& out, bool& pointing, V3* local = nullptr) {
         Hand& h = hands_[side];
         if (!loaded_ || !s.on || h.comp == nullptr || !h.section || h.tip < 0) return false;
         pointing = h.point && h.curl[1] < 0.2f;
@@ -224,6 +224,7 @@ public:
             || !vec_call(h.comp, L"GetRightVector", fy) || !vec_call(h.comp, L"GetUpVector", fz)
             || !vec_call(h.comp, L"K2_GetComponentScale", sc)) return false;
         const V3 p = h.out_p[h.tip];
+        if (local != nullptr) *local = p;
         out = loc + fx * (p.x * sc.x) + fy * (p.y * sc.y) + fz * (p.z * sc.z);
         return true;
     }
