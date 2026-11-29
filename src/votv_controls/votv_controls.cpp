@@ -866,6 +866,13 @@ private:
             g.pull_s = std::clamp(num("pull_time_s", g.pull_s), 0.05f, 3.f);
             grab_.log_probe = num("grab_log", 1) != 0;
             g.grip_spot = num("grab_grip", 1) != 0;
+            {   // held object adjust (live)
+                const char* ok[3] = {"grab_obj_x", "grab_obj_y", "grab_obj_z"};
+                const char* rk[3] = {"grab_obj_pitch", "grab_obj_yaw", "grab_obj_roll"};
+                for (int i = 0; i < 3; ++i) { g.obj_off[i] = std::clamp(num(ok[i], 0), -60.f, 60.f); g.obj_rot[i] = std::clamp(num(rk[i], 0), -180.f, 180.f); }
+                g.hand_pose = std::clamp((int)std::lround(num("grab_hand_pose", 0)), 0, 2);
+                g.hand_curl = std::clamp(num("grab_hand_curl", g.hand_curl), 0.f, 1.f);
+            }
             g.handle_depth = std::clamp(num("grab_handle_depth", g.handle_depth), 0.f, 20.f);
             {   // grab_handles=class,class (text, not a menu row)
                 auto pos = text.find("grab_handles=");

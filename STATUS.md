@@ -89,6 +89,9 @@ One entry per broad workaround; link longer evidence rather than copying logs he
   Other props: GetClosestPointOnCollision(palm) at take/catch = held where taken. Hold: COM target = spot at the hand,
   sent as a votv_aim lock (head side -> target) + grabLen, because the game's carry target is camera manager + fwd x grabLen.
 - Issues: handle assumed at +Z (COMNudge -25 Z = heavy bottom); bar pose fitted to the 3.2 cm flashlight barrel.
+- Then (user test): suitcase upright under a palm-down hand (its bar is the pulled-out trolley handle). Menu page
+  Hand pickup > Held object: grab_obj_x/y/z (cm, hand frame), grab_obj_pitch/yaw/roll, grab_hand_pose (0 auto, 1 fist,
+  2 grab_hand_curl), all objects, live. Old far carry row moved to the Pull page (grab page row limit 11).
 
 ### 2026-11-29 Claude (hand-pickup thread): hand pickup + Alyx-style pull (feature/hand-pickup), not run in game
 

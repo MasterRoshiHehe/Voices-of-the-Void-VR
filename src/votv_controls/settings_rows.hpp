@@ -237,12 +237,22 @@ inline void build_rows(Menu& m) {
     num("grab", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
     num("grab", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
     link("grab", "Pull far objects", "grab_pull", "Point at an object, hold grip and flick your wrist: it flies to your hand.");
+    link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
     pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
-    tog("grab", "Old far carry", "grab_far_carry", 0, "Only with Pull off: On lets grip carry far objects floating in front of you as in the flat game.");
     { Row& r = num("grab", "Key tap length", "grab_tap_ms", 60, 20, 300, 10, "%.0f ms", "How long the mod holds the game's use key for a pick-up or drop."); r.dev = true; }
     { Row& r = tog("grab", "Log grabs", "grab_log", 1, "Writes what the grip found to the log (for bug reports)."); r.dev = true; }
+
+    page("grab_hold", "Held object", "grab");
+    num("grab_hold", "Forward", "grab_obj_x", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object along your fingers (minus = towards the wrist).");
+    num("grab_hold", "Right", "grab_obj_y", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object to the right of your hand (minus = left).");
+    num("grab_hold", "Up", "grab_obj_z", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object out of the back of your hand (minus = out of the palm side).");
+    num("grab_hold", "Tilt", "grab_obj_pitch", 0, -180, 180, 5, "%.0f deg", "Tips a held object up or down in your hand.");
+    num("grab_hold", "Turn", "grab_obj_yaw", 0, -180, 180, 5, "%.0f deg", "Turns a held object left or right in your hand.");
+    num("grab_hold", "Roll", "grab_obj_roll", 0, -180, 180, 5, "%.0f deg", "Rolls a held object around your fingers' direction.");
+    num("grab_hold", "Hand pose", "grab_hand_pose", 0, 0, 2, 1, "%.0f", "0 = automatic (fingers close by the object's size, a fist on handles), 1 = always a fist, 2 = the curl below.");
+    pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
 
     page("grab_pull", "Pull far objects", "grab");
     tog("grab_pull", "Pull", "pull_on", 1, "On: grip while pointing at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
@@ -250,6 +260,7 @@ inline void build_rows(Menu& m) {
     num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");
     num("grab_pull", "Lock delay", "pull_arm_ms", 120, 0, 1000, 10, "%.0f ms", "Hand movement this soon after the grip press is ignored, so the press itself can't pull.");
     num("grab_pull", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
+    tog("grab_pull", "Old far carry", "grab_far_carry", 0, "Only with Pull off: On lets grip carry far objects floating in front of you as in the flat game.");
 
     page("grab_pose", "Grab poses", "grab");
     pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");
