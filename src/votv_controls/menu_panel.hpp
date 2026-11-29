@@ -154,6 +154,8 @@ public:
     std::string last_place;
 
     // Beam ray (pointing hand) against the panel: u,v from the top-left, distance in cm.
+    bool beam_location(V3& out) { return alive(beam_) && handmesh::HandMeshes::vec_call(beam_, L"K2_GetComponentLocation", out); }
+
     bool hit(float& u, float& v, float& dist) {
         if (!alive(beam_)) return false;
         V3 p, d;

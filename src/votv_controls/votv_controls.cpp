@@ -447,7 +447,7 @@ public:
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
         menu_place();
-        event("menu: " + panel_.last_place);
+        event("menu: " + panel_.last_place + " (yaw from " + yaw_src_ + ", eyes " + std::to_string((int)(eye_sep_ * 10)) + " mm apart, view yaw " + std::to_string((int)eye_yaw_[0]) + ")");
         panel_.set_visible(true, menu_num("vrmenu_beam", 1) != 0);
         laser_log_t_ = 0;
         panel_.draw(menu_.draw(t));
@@ -546,9 +546,25 @@ public:
         std::scoped_lock lk(head_mtx_);
         if (now_ms() - head_t_ > 2000) return false;
         out = {(eye_[0].x + eye_[1].x) / 2, (eye_[0].y + eye_[1].y) / 2, (eye_[0].z + eye_[1].z) / 2};
-        yaw = eye_yaw_[0];
+        // Run 2026-11-29_18-46-21: the view rotation handed to this callback was yaw 0 every time (the panel always
+        // went to world +X, out of sight). The eye positions are right: their offset is the head's right axis, and
+        // forward (UE, Z up) = right x up = (ry, -rx). Which eye is which is checked against the pointing hand,
+        // which is in front of the head when you open the menu.
+        const float rx = eye_[1].x - eye_[0].x, ry = eye_[1].y - eye_[0].y;
+        eye_sep_ = std::sqrt(rx * rx + ry * ry);
+        if (eye_sep_ < 0.5f) { yaw = eye_yaw_[0]; yaw_src_ = "view rotation"; return true; }
+        float fx = ry, fy = -rx;
+        yaw_src_ = "eye positions";
+        handmesh::V3 hand;
+        if (panel_.beam_location(hand)) {
+            const float hx = hand.x - out.x, hy = hand.y - out.y;
+            if (hx * hx + hy * hy < 150.f * 150.f && fx * hx + fy * hy < 0) { fx = -fx; fy = -fy; yaw_src_ = "eye positions (eyes swapped)"; }
+        }
+        yaw = std::atan2(fy, fx) * 180.f / 3.14159265f;
         return true;
     }
+    float eye_sep_{0};
+    const char* yaw_src_ = "";
     static std::string stamp() { char b[32]; snprintf(b, sizeof b, "%s %s", __DATE__, __TIME__); return b; }
     static void write_file(const fs::path& p, const std::string& s) {
         fs::path tmp = p; tmp += ".tmp";
