@@ -19,4 +19,6 @@ Write-Host "built: $(Join-Path $out 'votv_controls.dll')"
 if (-not $NoTest) {
     & (Join-Path $out 'mapper_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'mapper_test failed' }
+    & (Join-Path $out 'settings_menu_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'settings_menu_test failed' }
 }

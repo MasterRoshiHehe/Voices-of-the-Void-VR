@@ -444,6 +444,11 @@ finally {
     if (Test-Path $ptrTrace) { Move-Item $ptrTrace (Join-Path $runDir 'votv_pointer_trace.txt') -Force -ErrorAction SilentlyContinue }
     $ptrDst2 = Join-Path $profileDir 'plugins\votv_pointer.dll'
     if (Test-Path $ptrDst2) { Remove-Item $ptrDst2 -Force -ErrorAction SilentlyContinue }
+    # In-headset menu values (kept in the profile across runs; copied so a thread can adopt them as defaults).
+    foreach ($f in @('votv_controls_user.txt', 'votv_controls_defaults.txt')) {
+        $src = Join-Path $profileDir $f
+        if (Test-Path $src) { Copy-Item $src (Join-Path $runDir $f) -Force }
+    }
     foreach ($f in @('log.txt', 'config.txt', 'cameras.txt', 'imgui.ini')) {
         $src = Join-Path $profileDir $f
         # log.txt only if UEVR wrote it during this run (else it is an older run's log: false PASS risk).

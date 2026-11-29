@@ -270,3 +270,31 @@ data) is a later item.
 
 Keyboard stays for hotbar 1-0, quicksave and the in-game computers. Live switches in
 `scripts/votv_controls.txt`: `hand_gpcm_hook=0` (head aim), `hands_show=0`, `flash_on=0`, `ctl_left_handed=1`.
+
+## In-headset settings menu (2026-11-29, feature/vr-settings-menu)
+
+- **Open:** hold **B** (right controller) for `vrmenu_hold_ms` (500 ms). A shorter B press is still the game's drop
+  (sent on release). **Back:** B or Y (closes on the first page). **Right stick** up/down picks a row,
+  left/right changes the value (holds repeat), **A** presses. **Laser** from the right hand: hover selects,
+  **trigger** clicks arrows, switches, links and Close. While open the menu owns the right stick, A, B, Y and the right
+  trigger; the left stick still walks. Left-handed (`ctl_left_handed=1`): the left stick/trigger/hand instead.
+- **Panel:** an in-world quad (ProceduralMeshComponent) with a dynamic `Widget3DPassThrough` material whose `SlateUI`
+  texture is a 1024x820 canvas render target, the way the game's own in-world screens work (`objects/panelBase`:
+  WidgetComponent + `Widget3DPassThrough_noFIlt`). UEVR 1.05 plugins can't add OpenXR quad layers and UEVR's framework
+  texture only shows with UEVR's menu open, so a scene object is the route that works on OpenXR and SteamVR alike.
+  Placed at open from the head pose (yaw only): `vrmenu_dist` 75 cm ahead, `vrmenu_down` 8 cm low, `vrmenu_right`,
+  `vrmenu_width` 62 cm, `vrmenu_tilt`; world-fixed after that (never follows the head).
+- **Rows:** `src/votv_controls/settings_rows.hpp` (one line per setting; pages max 11 rows + Back; a tip on every row).
+  Pages: hand placement, hand rotation, hand poses (open/buttons, pointing, flashlight grip per finger), menu
+  placement, game HUD + pause menu (UEVR `UI_Distance`, `UI_Size`, `UI_X_Offset`, `UI_Y_Offset`, `UI_FollowView`),
+  flashlight, finger touch, marks (`votv_marks.txt`), turning and moving, buttons and triggers, developer, reset.
+- **Values:** live. The plugin merges `scripts\votv_controls.txt` (shipped, overwritten each run) with
+  `%APPDATA%\UnrealVRMod\VotV-Win64-Shipping\votv_controls_user.txt` (the menu's values; win; survive runs), one line per
+  key, and sends that to the Lua scripts at once. `uevr.<key>` rows set UEVR mod values (applied once per run when
+  gameplay starts, and on change); `marks.<key>` rows are written into the deployed `scripts\votv_marks.txt`.
+  Saved a second after the last change. run-vr.ps1 copies the user file into `logs\<run>\`.
+- **Adopting the user's values as defaults:** take `logs\<run>\votv_controls_user.txt` (only the changed keys) into
+  `profile\VotV-Win64-Shipping\scripts\votv_controls.txt`, or use Developer > Save as defaults file
+  (`votv_controls_defaults.txt` in the profile, also copied to the run logs: every current value).
+- Logic tested offline: `settings_menu_test` (build-controls.ps1 runs it). The engine side (`menu_panel.hpp`) is untested
+  in the headset.

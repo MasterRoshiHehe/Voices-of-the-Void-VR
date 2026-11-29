@@ -7,6 +7,8 @@
 //
 // Files in UEVR's profile folder (persistent dir):
 //   scripts\votv_controls.txt   live settings, re-read when changed (key=value, see load_settings)
+//   votv_controls_user.txt      the in-headset menu's values (hold B); win over the shipped file, survive runs
+//   votv_controls_defaults.txt  every current value, written by the menu's Developer > Save as defaults
 //   votv_controls_trace.txt     every sent key/wheel/recentre/release with ms timestamps
 //   votv_driver.txt             test driver mailbox (scripted controller states; see run_driver_file)
 #include <windows.h>
@@ -21,6 +23,8 @@
 #include "uevr/Plugin.hpp"
 #include "mapper.hpp"
 #include "hand_mesh.hpp"
+#include "menu_panel.hpp"
+#include "settings_rows.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -67,6 +71,7 @@ public:
         trace_.open(dir_ / "votv_controls_trace.txt", std::ios::app);
         log("start: plugin votv_controls v1, build %s %s, profile dir %s", __DATE__, __TIME__, dir_.string().c_str());
         load_bindings();
+        vmenu::build_rows(menu_);
         load_settings(true);
         {   // VR hand mesh (PolyOne hands, hand_mesh.hpp); spawned by votv_hands.lua with hands_style=4
             std::string mesh = read_file(dir_ / "scripts" / "votv_hand_mesh.txt");
@@ -138,6 +143,7 @@ public:
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
+        menu_tick(p, t);
         mask_for_pointer(p);
         holster_input(p);
         mask_grip_near_keypad(p);
@@ -300,7 +306,204 @@ public:
         }
     }
 
+    // Head pose in the world (cm, degrees): the two eye views UEVR computes, averaged. Places the settings menu.
+    void on_post_calculate_stereo_view_offset(UEVR_StereoRenderingDeviceHandle, int view_index, float, UEVR_Vector3f* pos,
+                                              UEVR_Rotatorf* rot, bool is_double) override {
+        if (pos == nullptr || rot == nullptr || is_double || view_index < 0 || view_index > 1) return;
+        std::scoped_lock lk(head_mtx_);
+        eye_[view_index] = {pos->x, pos->y, pos->z};
+        eye_yaw_[view_index] = rot->yaw;
+        head_t_ = now_ms();
+    }
+
+    // ---- in-headset settings menu (settings_menu.hpp rows/logic, menu_panel.hpp drawing) ----
+    // Hold B (vrmenu_hold_ms) opens it; a shorter B press is still the game's drop. While open the menu owns the
+    // right stick, A, B, Y and the right trigger (laser click); the left stick still walks.
+    void menu_tick(votv::PadState& p, double t) {
+        const bool b = (p.buttons & votv::PAD_B) != 0, y = (p.buttons & votv::PAD_Y) != 0, a = (p.buttons & votv::PAD_A) != 0;
+        const float hold_ms = menu_num("vrmenu_hold_ms", 500);
+        if (!menu_.is_open()) {
+            if (b && !b_was_) { b_t_ = t; b_used_ = false; }
+            if (b && !b_used_ && t - b_t_ >= hold_ms) { b_used_ = true; menu_open(t); }
+            if (!b && b_was_ && !b_used_) b_tap_until_ = t + 80;   // short press: hand B to the game as a tap
+            b_was_ = b;
+            if (b || b_tap_until_ <= t) p.buttons &= ~votv::PAD_B;
+            if (!b && b_tap_until_ > t) p.buttons |= votv::PAD_B;
+            if (!menu_.is_open()) { menu_save_if_due(t); return; }
+        } else {
+            if (b && !b_was_) b_used_ = false;
+            b_was_ = b;
+        }
+        menu_.now_hint_ = t;
+        int f = 0;
+        if (!panel_.ready()) { event("menu: panel gone (level change), closed"); menu_close(t); return; }
+        if (b && !b_used_ && !b_back_) { b_back_ = true; f |= menu_.back(); }
+        if (!b) b_back_ = false;
+        if (y && !y_was_) f |= menu_.back();
+        y_was_ = y;
+        const bool lh = mapper_.s.left_handed;
+        f |= menu_.update(lh ? p.lx : p.rx, lh ? p.ly : p.ry, a, t);
+        float u = -1, v = -1, dist = 0;
+        const float trig = lh ? p.lt : p.rt;
+        if (panel_.hit(u, v, dist)) panel_.set_beam_length(dist); else { u = v = -1; panel_.set_beam_length(60); }
+        f |= menu_.point(u, v, trig > mapper_.s.trigger_press);
+        menu_result(f, t);
+        if (menu_.is_open() && menu_.dirty()) panel_.draw(menu_.draw(t));
+        // the menu owns these while open; released ones stay masked until let go (no stray drop/jump/fire after)
+        p.buttons &= ~(votv::PAD_A | votv::PAD_B | votv::PAD_Y);
+        if (lh) { p.lx = p.ly = 0; p.lt = 0; } else { p.rx = p.ry = 0; p.rt = 0; }
+        menu_save_if_due(t);
+    }
+
+    float menu_num(const char* key, float def) const {
+        const std::string v = menu_.store.get(key, "");
+        if (!v.empty()) return (float)atof(v.c_str());
+        if (auto* r = menu_.row_for_key(key)) return r->def;
+        return def;
+    }
+
+    void menu_open(double t) {
+        auto* pawn = API::get()->get_local_pawn(0);
+        if (pawn == nullptr) { event("menu: can't open: no player pawn"); return; }
+        if (!panel_.ensure(pawn, mapper_.s.left_handed ? 0 : 1)) { event("menu: can't open: " + panel_.last_error); return; }
+        bool twod = false;
+        try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+        if (twod) { event("menu: not in the flat 2D menu screen"); return; }
+        handmesh::V3 head; float yaw = 0;
+        if (!head_pose(head, yaw)) { event("menu: can't open: no head pose from UEVR yet"); return; }
+        if (!menu_logged_) {
+            menu_logged_ = true;
+            event("menu: panel ready (material " + panel_.material_name + ", font " + panel_.font_name + ")");
+        }
+        // UEVR rows not set by the user show what UEVR has now
+        for (auto& r : menu_.rows) {
+            if (r.key.rfind("uevr.", 0) != 0 || menu_.store.user.count(r.key)) continue;
+            try {
+                const std::string v = API::VR::get_mod_value<std::string>(r.key.substr(5));
+                r.def = v == "true" ? 1.f : (v == "false" ? 0.f : (float)atof(v.c_str()));
+            } catch (...) {}
+        }
+        menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
+        menu_.open(t);
+        menu_place();
+        panel_.set_visible(true, menu_num("vrmenu_beam", 1) != 0);
+        panel_.draw(menu_.draw(t));
+        event("menu: open (page " + menu_.page() + ", font " + std::to_string((int)panel_.font_px()) + " px)");
+    }
+    void menu_place() {
+        handmesh::V3 head; float yaw = 0;
+        if (!head_pose(head, yaw)) return;
+        panel_.place(head, yaw, menu_num("vrmenu_dist", 75), menu_num("vrmenu_down", 8), menu_num("vrmenu_right", 0),
+                     menu_num("vrmenu_width", 62), menu_num("vrmenu_tilt", 0));
+    }
+    void menu_close(double t) {
+        menu_.close();
+        panel_.set_visible(false, false);
+        b_used_ = true;   // a B still held after closing doesn't reopen it
+        menu_save_due_ = t;   // remembers the page and row
+        event("menu: closed");
+    }
+    void menu_result(int f, double t) {
+        if (f & vmenu::kChanged) {
+            const std::string k = menu_.changed_key;
+            event("menu: " + k + "=" + menu_.store.get(k, "(default)"));
+            menu_apply(k);
+            menu_save_due_ = (f & vmenu::kSaveNow) ? t : t + 1000;
+        }
+        if (f & vmenu::kAction) {
+            switch (menu_.action) {
+                case vmenu::kActSaveDefaults: {
+                    std::string out = "# VOTV VR: every current value (shipped file + your menu changes), written by the menu " + stamp() + ".\n" + menu_.store.merged();
+                    out += "\n# Not part of votv_controls.txt (UEVR mod values, votv_marks.txt):\n";
+                    for (auto& [k, v] : menu_.store.user) if (k.rfind("uevr.", 0) == 0 || k.rfind("marks.", 0) == 0) out += "# " + k + "=" + v + "\n";
+                    write_file(dir_ / "votv_controls_defaults.txt", out);
+                    event("menu: wrote votv_controls_defaults.txt");
+                    break;
+                }
+                case vmenu::kActRecentre: API::VR::recenter_view(); event("menu: recentre"); break;
+                case vmenu::kActReplace: menu_place(); event("menu: placed again"); break;
+                case vmenu::kActReloadFiles: settings_mtime_ = {}; user_mtime_ = {}; load_settings(true); event("menu: files reloaded"); break;
+                default: break;
+            }
+            menu_.action = vmenu::kActNone;
+        }
+        if (f & vmenu::kCloseRequested) menu_close(t);
+    }
+    // One changed key ("*" = reset: everything). Controls/Lua keys: rebuild the settings text (sent to the Lua
+    // scripts at once); uevr.* keys: UEVR mod values; marks.* keys: the deployed votv_marks.txt.
+    void menu_apply(const std::string& k) {
+        const bool all = k == "*";
+        if (all || (k.rfind("uevr.", 0) != 0 && k.rfind("marks.", 0) != 0)) parse_settings(false);
+        if (all || k.rfind("uevr.", 0) == 0) apply_uevr_keys(all ? "" : k);
+        if (all || k.rfind("marks.", 0) == 0) apply_marks_keys();
+        if (k == "vrmenu_beam") panel_.set_visible(true, menu_num("vrmenu_beam", 1) != 0);
+        if (k == "vrmenu_dev") menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
+    }
+    void apply_uevr_keys(const std::string& only) {
+        for (auto& r : menu_.rows) {
+            if (r.key.rfind("uevr.", 0) != 0 || (!only.empty() && r.key != only)) continue;
+            if (!menu_.store.user.count(r.key)) continue;
+            const float v = menu_.number(r);
+            const std::string val = r.kind == vmenu::Kind::Toggle ? (v != 0 ? "true" : "false") : vmenu::fmt_num(v);
+            API::get()->param()->vr->set_mod_value(r.key.substr(5).c_str(), val.c_str());
+            event("uevr: " + r.key.substr(5) + " set " + val + " (menu)");
+        }
+    }
+    void apply_marks_keys() {
+        fs::path p = dir_ / "scripts" / "votv_marks.txt";
+        std::string text = read_file(p);
+        if (text.empty()) return;
+        bool any = false;
+        for (auto& [k, v] : menu_.store.user) {
+            if (k.rfind("marks.", 0) != 0) continue;
+            const std::string key = k.substr(6);
+            auto pos = text.find("\n" + key + "=");
+            if (pos == std::string::npos && text.rfind(key + "=", 0) == 0) pos = 0; else if (pos != std::string::npos) ++pos;
+            if (pos == std::string::npos) { text += "\n" + key + "=" + v + "\n"; any = true; continue; }
+            auto end = text.find('\n', pos);
+            text.replace(pos, (end == std::string::npos ? text.size() : end) - pos, key + "=" + v);
+            any = true;
+        }
+        if (any) { write_file(p, text); event("menu: votv_marks.txt updated"); }
+    }
+    void menu_save_if_due(double t) {
+        if (menu_save_due_ <= 0 || t < menu_save_due_) return;
+        menu_save_due_ = 0;
+        write_file(dir_ / "votv_controls_user.txt", menu_.store.user_text());
+        std::error_code ec;
+        user_mtime_ = fs::last_write_time(dir_ / "votv_controls_user.txt", ec);
+        event("menu: saved votv_controls_user.txt (" + std::to_string(menu_.store.user.size()) + " values)");
+    }
+    struct V3h { float x, y, z; V3h operator+(const V3h& o) const { return {x + o.x, y + o.y, z + o.z}; } };
+    bool head_pose(handmesh::V3& out, float& yaw) {
+        V3h h; if (!head_pose(h, yaw)) return false;
+        out = {h.x, h.y, h.z}; return true;
+    }
+    bool head_pose(V3h& out, float& yaw) {
+        std::scoped_lock lk(head_mtx_);
+        if (now_ms() - head_t_ > 2000) return false;
+        out = {(eye_[0].x + eye_[1].x) / 2, (eye_[0].y + eye_[1].y) / 2, (eye_[0].z + eye_[1].z) / 2};
+        yaw = eye_yaw_[0];
+        return true;
+    }
+    static std::string stamp() { char b[32]; snprintf(b, sizeof b, "%s %s", __DATE__, __TIME__); return b; }
+    static void write_file(const fs::path& p, const std::string& s) {
+        fs::path tmp = p; tmp += ".tmp";
+        { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f << s; }
+        std::error_code ec;
+        fs::rename(tmp, p, ec);
+        if (ec) { fs::remove(p, ec); fs::rename(tmp, p, ec); }
+    }
+
 private:
+    vmenu::Menu menu_;
+    vpanel::Panel panel_;
+    std::mutex head_mtx_;
+    V3h eye_[2]{};
+    float eye_yaw_[2]{};
+    double head_t_{-1e9}, b_t_{0}, b_tap_until_{0}, menu_save_due_{0};
+    bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};
+    fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
     double hand_t_ = 0;
     fs::path dir_;
@@ -371,13 +574,23 @@ private:
         log("bindings: %d of %d from %s; %s", from_ini, (int)mapper_.bindings.size(), ini.string().c_str(), list.c_str());
     }
 
+    // Shipped scripts\votv_controls.txt + the menu's votv_controls_user.txt (user values win), re-read when either
+    // file changes (not while menu edits wait to be saved).
     void load_settings(bool first) {
-        fs::path p = dir_ / "scripts" / "votv_controls.txt";
-        std::error_code ec;
+        fs::path p = dir_ / "scripts" / "votv_controls.txt", pu = dir_ / "votv_controls_user.txt";
+        std::error_code ec, ecu;
         auto mt = fs::last_write_time(p, ec);
-        if (!first && (ec || mt == settings_mtime_)) return;
-        settings_mtime_ = mt;
-        std::string text = read_file(p);
+        auto mu = fs::last_write_time(pu, ecu);
+        if (ecu) mu = {};
+        if (!first && (ec || (mt == settings_mtime_ && mu == user_mtime_) || menu_save_due_ > 0)) return;
+        settings_mtime_ = mt; user_mtime_ = mu;
+        menu_.store.load(read_file(p), read_file(pu));
+        parse_settings(first);
+        apply_marks_keys();
+        if (!first) uevr_applied_ = false;
+    }
+    void parse_settings(bool first) {
+        std::string text = menu_.store.merged();
         settings_text_ = text;
         cfg_sent_t_ = 0;
         auto num = [&](const char* key, float def) {
@@ -453,7 +666,7 @@ private:
         uevr_check_t_ = 0;
         if (was_enabled && !s.enabled) mapper_.release_all("disabled");
         log("settings %s (%s): enabled=%d left_handed=%d aim=%d snap=%d zero_pad=%d trig=%.2f/%.2f move=%.2f",
-            first ? "loaded" : "reloaded", text.empty() ? "file missing, defaults" : "file", s.enabled, s.left_handed,
+            first ? "loaded" : "reloaded", menu_.store.lines.empty() ? "file missing, defaults" : (menu_.store.user.empty() ? "file" : "file + user"), s.enabled, s.left_handed,
             aim_method_, snap_turn_, zero_pad_, s.trigger_press, s.trigger_release, s.move_threshold);
     }
 
@@ -465,6 +678,7 @@ private:
         bool twod = false;
         try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
         if (twod) return;
+        if (!uevr_applied_) { uevr_applied_ = true; apply_uevr_keys(""); }
         const std::string want_aim = std::to_string(aim_method_);
         const bool want_snap = snap_turn_ && !layer_on_;
         const std::string aim_now = API::VR::get_mod_value<std::string>("VR_AimMethod");
