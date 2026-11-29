@@ -58,11 +58,12 @@ end)
 local api = uevr.api
 local KEYS = { "key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_acc", "key_deny" }
 
-local st = { locks = {}, scan_t = -1e9, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
+local st = { locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
 
 local function lock_class()
     if st.cls == nil then
         pcall(function() st.cls = api:find_uobject("BlueprintGeneratedClass /Game/objects/passwordLock.passwordLock_C") end)
+        if st.cls ~= nil then log("keypad class found") elseif not st.cls_logged then st.cls_logged = true; log("keypad class not loaded yet") end
     end
     return st.cls
 end
@@ -71,12 +72,15 @@ local function scan()
     st.locks = {}
     local cls = lock_class()
     if cls == nil then return end   -- class not loaded yet (no keypad in this level)
-    local list = nil
-    pcall(function() list = cls:get_objects_matching(false) end)
-    if list == nil then return end
+    -- UObjectHook first (used by votv_menu_camera.lua), UClass:get_objects_matching as fallback
+    local list, how = nil, "uobjecthook"
+    pcall(function() list = UEVR_UObjectHook.get_objects_by_class(cls, false) end)
+    if list == nil or #list == 0 then how = "get_objects_matching"; pcall(function() list = cls:get_objects_matching(false) end) end
+    if list == nil then list = {} end
     for _, o in ipairs(list) do
         if UEVR_UObjectHook.exists(o) and not o:get_full_name():find("Default__") then table.insert(st.locks, o) end
     end
+    if #st.locks ~= st.n_logged then st.n_logged = #st.locks; log("keypads found: " .. #st.locks .. " (" .. how .. ")") end
 end
 
 local function dist2(a, b) return (a.X - b.x) ^ 2 + (a.Y - b.y) ^ 2 + (a.Z - b.z) ^ 2 end
@@ -140,16 +144,32 @@ local function touch(side, tip)
     if cfg.touch_need_point ~= 0 and not tip.p then return end
     local r2 = cfg.touch_range ^ 2
     local best = nil
+    local diag = cfg.touch_log ~= 0 and st.t - st.diag_t > 1
+    local near = nil
     for _, lock in ipairs(st.locks) do
         if UEVR_UObjectHook.exists(lock) and dist2(lock:K2_GetActorLocation(), tip) < r2 then
             for _, k in ipairs(KEYS) do
                 local comp = lock[k]
                 if comp ~= nil then
                     local inside, c = in_box(comp, tip, cfg.touch_margin, cfg.touch_depth)
+                    if diag then
+                        local l = comp:K2_GetComponentLocation()
+                        local d = math.sqrt(dist2(l, tip))
+                        if near == nil or d < near.d then near = { d = d, key = k } end
+                    end
                     if inside and (best == nil or c < best.c) then best = { lock = lock, key = k, comp = comp, c = c } end
                 end
             end
         end
+    end
+    if diag then
+        st.diag_t = st.t
+        local nl, nd = nil, nil
+        for _, lock in ipairs(st.locks) do
+            if UEVR_UObjectHook.exists(lock) then local d = math.sqrt(dist2(lock:K2_GetActorLocation(), tip)); if nd == nil or d < nd then nd = d end end
+        end
+        log(string.format("%s tip pointing at (%.1f %.1f %.1f): nearest keypad %s cm, nearest key %s", side == 1 and "right" or "left",
+            tip.x, tip.y, tip.z, nd and string.format("%.0f", nd) or "none", near and string.format("%s %.1f cm", near.key, near.d) or "none in range"))
     end
     if best == nil then return end
     st.held[side] = best
@@ -167,6 +187,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
     if st.t - tips_t > 0.25 then tips = {} end   -- plugin stopped sending (hands gone, touch_on=0 there)
     local ok, err = pcall(function()
         if st.t - st.scan_t > 2 then st.scan_t = st.t; scan() end
+        if not st.tips_logged and next(tips) ~= nil then st.tips_logged = true; log("fingertips arriving from votv_controls.dll") end
         if #st.locks == 0 then return end
         for side = 0, 1 do
             local tip = tips[side]
