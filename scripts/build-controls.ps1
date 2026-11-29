@@ -21,4 +21,6 @@ if (-not $NoTest) {
     if ($LASTEXITCODE -ne 0) { throw 'mapper_test failed' }
     & (Join-Path $out 'settings_menu_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'settings_menu_test failed' }
+    & (Join-Path $out 'typing_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'typing_test failed' }
 }

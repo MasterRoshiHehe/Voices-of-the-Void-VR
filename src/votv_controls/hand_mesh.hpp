@@ -73,6 +73,7 @@ struct Hand {
     float mirror = 1;                 // -1 on the left hand (hand space keeps +Y right, so swings flip)
     int tip = -1;                     // vertex at the index fingertip (finger touch, votv_touch.lua)
     bool point = false;               // pointing pose active (trigger held, touch_point)
+    double press_until[5] = {0, 0, 0, 0, 0};  // typing: finger pressing a key until this time (ms)
 };
 
 struct HandSettings {
@@ -103,6 +104,10 @@ struct HandSettings {
     // proximal segments = glove, segments >= skin_seg = bare skin, so the hands look like Kel's fingerless gloves.
     // handsp_skin: 0 = PolyOne's own UVs, 1 = glove + skin, 2 = all skin. Read once at load (restart to change).
     int skin = 1, skin_seg = 2;
+    // Typing hands (typing.hpp): resting curl over the keyboard per finger (thumb..pinky), the curl a finger dips to
+    // while it presses a key, and for how long. typing_curl_*, typing_press, typing_press_ms, typing_speed.
+    float type_curl[5] = {0.15f, 0.3f, 0.3f, 0.35f, 0.4f};
+    float type_press = 0.7f, type_press_ms = 120, type_speed = 30;
     float uv_glove[2] = {0.205f, 0.400f}, uv_skin[2] = {0.205f, 0.469f};
 };
 
@@ -167,6 +172,31 @@ public:
     }
 
     // Once per game tick. pad: buttons (XInput bits), lt/rt 0..1. Returns a log line when something changed.
+    // Typing: controllers lie still, votv_typing.lua puts the hands over the in-game keyboard; fingers rest in
+    // the typing curl and the key's finger dips while a real key is pressed.
+    bool typing = false;
+    void press(int side, int finger, double t_ms) {
+        if (side < 0 || side > 1 || finger < 0 || finger > 4) return;
+        hands_[side].press_until[finger] = t_ms + s.type_press_ms;
+    }
+    bool pressing(int side, double t_ms) const {
+        for (double u : hands_[side].press_until) if (u > t_ms) return true;
+        return false;
+    }
+    // Index fingertip in mesh space (cm, unscaled) as currently posed.
+    bool tip_local(int side, V3& out) const {
+        const Hand& h = hands_[side];
+        if (!loaded_ || h.comp == nullptr || !h.section || h.tip < 0) return false;
+        out = h.out_p[h.tip];
+        return true;
+    }
+    std::string comp_name(int side) const {
+        const Hand& h = hands_[side];
+        if (h.comp == nullptr || !API::UObjectHook::exists(h.comp)) return {};
+        std::wstring w = h.comp->get_fname()->to_string();
+        return std::string(w.begin(), w.end());
+    }
+
     std::string tick(double t_ms, float dt, uint16_t buttons, float lt, float rt) {
         if (!loaded_ || !s.on) return {};
         std::string msg;
@@ -193,19 +223,20 @@ public:
             float target[5];
             auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
             // 20 free, 21 holding the flashlight, 22/23 = same with the hand at the flashlight holster (votv_hands.lua)
-            const bool hold = bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f);
+            const bool hold = !typing && bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f);
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
             // pointing pose: grip held, trigger below point_trig (0.05 hysteresis); not while holding the flashlight
-            const bool point = s.point && !hold && grip > 0.5f && trig < (h.point ? s.point_trig + 0.05f : s.point_trig);
+            const bool point = s.point && !hold && !typing && grip > 0.5f && trig < (h.point ? s.point_trig + 0.05f : s.point_trig);
             if (point != h.point) { h.point = point; msg += std::string(side ? "right" : "left") + (point ? " hand pointing; " : " hand not pointing; "); }
             if (point) {
                 target[0] = std::max(target[0], s.point_thumb);
                 target[1] = 0;
                 for (int f = 2; f < 5; ++f) target[f] = std::max(target[f], s.point_curl);
             }
-            const float k = std::min(1.f, dt * s.speed);
+            if (typing) for (int f = 0; f < 5; ++f) target[f] = h.press_until[f] > t_ms ? s.type_press : s.type_curl[f];
+            const float k = std::min(1.f, dt * (typing ? s.type_speed : s.speed));
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
             h.hold += ((hold ? 1.f : 0.f) - h.hold) * k;
             skin(h);
