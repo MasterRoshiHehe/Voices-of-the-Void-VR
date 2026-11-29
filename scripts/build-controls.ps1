@@ -23,4 +23,6 @@ if (-not $NoTest) {
     if ($LASTEXITCODE -ne 0) { throw 'settings_menu_test failed' }
     & (Join-Path $out 'typing_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'typing_test failed' }
+    & (Join-Path $out 'head_pose_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'head_pose_test failed' }
 }
