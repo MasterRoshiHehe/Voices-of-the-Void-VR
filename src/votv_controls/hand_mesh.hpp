@@ -85,6 +85,7 @@ struct HandSettings {
     float seg_deg[3] = {65, 85, 55};         // full curl per joint, fingers
     float thumb_deg[3] = {25, 30, 30};       // full curl per joint, thumb (bends across the palm)
     float speed = 18;                        // smoothing (1/s)
+    int winding = 2;                         // triangle order sent to UE: 0 file, 1 flipped, 2 both (handsp_winding)
     int thumb_src = 0;                       // 0 = UEVR per-hand actions, 1 = XInput bit masks below
     uint16_t thumb_bits_r = 0x5080, thumb_bits_l = 0xA040;  // fallback masks (A|X|RTHUMB, B|Y|LTHUMB)
 };
@@ -291,7 +292,15 @@ private:
         const int32_t section = 0; const bool collision = false;
         auto pv = arr<V3>(h.out_p.data(), h.out_p.size());
         auto pn = arr<V3>(h.out_n.data(), h.out_n.size());
-        auto pt = arr(h.tris);
+        // Run 16:32 (user): objects showed through the hand, as if only its far side were drawn (front faces
+        // culled). 0 = file order, 1 = flipped, 2 = both (default: whichever side faces the eye is drawn).
+        std::vector<int32_t> draw;
+        for (size_t i = 0; i + 2 < h.tris.size(); i += 3) {
+            const int32_t a = h.tris[i], b = h.tris[i + 1], c = h.tris[i + 2];
+            if (s.winding != 1) draw.insert(draw.end(), {a, b, c});
+            if (s.winding != 0) draw.insert(draw.end(), {a, c, b});
+        }
+        auto pt = arr(draw);
         auto pu = arr<float>(h.uv.data(), h.verts.size());  // FVector2D count
         bool ok = put(buf.data(), fn_create_, {L"SectionIndex"}, &section, 4)
             && put(buf.data(), fn_create_, {L"Vertices"}, &pv, sizeof(pv))

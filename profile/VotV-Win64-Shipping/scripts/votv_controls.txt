@@ -62,6 +62,7 @@ handsp_hold_middle=45,50,50
 handsp_hold_ring=35,50,50
 handsp_hold_pinky=30,50,30
 handsp_thumb_src=0
+handsp_winding=2
 handsp_thumb_bits_r=20608
 handsp_thumb_bits_l=41024
 flash_hold=1
