@@ -661,3 +661,8 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - Input: hold B 500 ms opens (short B = drop, now sent on release); menu owns right stick/A/B/Y/right trigger while open.
 - Checked: logic test (g++), whole plugin syntax-checked with mingw against UEVR 1.05 headers. Not built with MSVC or seen in the headset yet.
 - Workaround registered: short B press is held back until release (drop happens on release, up to vrmenu_hold_ms later). Switch: none yet; revisit if drop feels late.
+
+### 2026-11-29 shared head pose (feature/head-pose)
+- Cause of the bad UEVR head data (menu runs 18-46-21, 18-56-46: "yaw 0", "eyes 17858 mm apart"): UEVR 1.05 on this UE4.27 game calls the stereo view-offset callback with view indices 1 (left) and 2 (right), never 0 (already seen by votv_menu_camera.lua, log 2026-11-27 01:10). votv_controls kept only 0..1, so slot 0 stayed zero: the "eye distance" was the head's distance from the world origin (head -11 893 3208 -> 1786 cm), the yaw was the unset slot. API call, units (w2m 100) and space were fine.
+- Fix: src/votv_controls/head_pose.hpp (HeadPose: views 1/2, eye midpoint world cm, view rotation, ipd sanity < 50 cm, 250 ms freshness; is_double handled). Settings menu uses it first, then the panel's HMD component / game camera. Offline test head_pose_test (build-controls.ps1 runs it).
+- Lua (votv_hands.lua glare/holster) keeps its HMD-driven component, which logs 1-3 cm from the game camera (correct). Typing hands' track event stays in tracking space (get_pose), correct by design. Not seen in headset yet.
