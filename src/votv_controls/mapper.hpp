@@ -41,6 +41,7 @@ struct Settings {
     float rotate_speed{900};       // mouse counts per second at full right-stick deflection
     float menu_hold_ms{1000};      // menu button held this long = recentre instead of Esc
     bool run_latch{true};          // stick click = Shift held until the stick returns to centre
+    bool stick_flashlight{true};   // right stick click = flashlight key (off with the body holster: the holding hand's trigger toggles it)
 };
 
 // What the mapper asks for. Keys are the game's key names (Input.ini spelling: "E", "LeftMouseButton").
@@ -98,6 +99,9 @@ public:
     Settings s;
     Bindings bindings = default_bindings();
     Sink sink;
+    // Per-trigger action override (logical hands, after the left-handed swap: 0 left, 1 right); empty = default
+    // (left activateequipment, right fire). The flashlight holster sets "flashlight" for the hand holding it.
+    std::string trigger_action[2];
 
     // Feed one sample. t_ms: monotonic milliseconds.
     void update(PadState p, double t_ms) {
@@ -108,13 +112,13 @@ public:
 
         // Digital buttons: the action chosen at press time is the one released, even if the layer changed.
         button(PAD_RSHOULDER, p, "use", "use");
-        button(PAD_RTHUMB, p, "flashlight", "mark");   // layer + stick click = mark (votv_marks.dll); "mark" has no key, so nothing is sent
+        button(PAD_RTHUMB, p, s.stick_flashlight ? "flashlight" : "", "mark");   // layer + stick click = mark (votv_marks.dll); "mark" has no key, so nothing is sent
         button(PAD_X, p, "crouch", "highlightnearby");
         button(PAD_Y, p, "inventory", "zoom");
         button(PAD_A, p, "jump", "lockobject");
         button(PAD_B, p, "drop", "offhand");
-        analog_trigger(rt_down_, p.rt, "fire", "r_trigger");
-        analog_trigger(lt_down_, p.lt, "activateequipment", "l_trigger");
+        analog_trigger(1, p.rt, "fire");
+        analog_trigger(0, p.lt, "activateequipment");
 
         // Movement: left stick to the four digital move actions.
         hold_action(fwd_, p.ly > s.move_threshold, "forward", "l_stick");
@@ -162,6 +166,7 @@ public:
         for (auto& [k, n] : key_refs_) if (n > 0 && sink.key) sink.key(k, false, "release_all:" + why);
         key_refs_.clear();
         for (auto& [bit, b] : buttons_) { b.action.clear(); b.armed = false; }
+        trig_pressed_[0].clear(); trig_pressed_[1].clear();
         rt_down_ = lt_down_ = fwd_ = back_ = left_ = right_ = run_ = rotate_ = false;
         rt_armed_ = lt_armed_ = false; run_latched_ = false; armed_start_ = false; wheel_dir_ = 0;
         if (layer_) { layer_ = false; if (sink.layer_changed) sink.layer_changed(false); }
@@ -179,6 +184,7 @@ private:
     bool fwd_{false}, back_{false}, left_{false}, right_{false}, run_{false}, rotate_{false}, run_latched_{false};
     bool start_long_{false}, armed_start_{true};
     int wheel_dir_{0};
+    std::string trig_pressed_[2];
 
     std::string key_for(const std::string& action) const {
         auto it = bindings.find(action);
@@ -201,10 +207,14 @@ private:
         if (!now) { if (!b.action.empty()) { release(b.action, name(bit)); b.action.clear(); } b.armed = true; return; }
         if (now && !was && b.armed) { b.action = layer_ ? layered : base; press(b.action, name(bit)); }
     }
-    void analog_trigger(bool& down, float v, const char* action, const char* why) {
-        bool& armed = (std::string(why) == "r_trigger") ? rt_armed_ : lt_armed_;
-        if (!down && v >= s.trigger_press && armed) { down = true; press(action, why); }
-        else if (down && v <= s.trigger_release) { down = false; release(action, why); }
+    // The action chosen at press time is the one released, even if the override changed in between.
+    void analog_trigger(int side, float v, const char* def) {
+        bool& down = side ? rt_down_ : lt_down_;
+        bool& armed = side ? rt_armed_ : lt_armed_;
+        std::string& act = trig_pressed_[side];
+        const char* why = side ? "r_trigger" : "l_trigger";
+        if (!down && v >= s.trigger_press && armed) { down = true; act = trigger_action[side].empty() ? def : trigger_action[side]; press(act, why); }
+        else if (down && v <= s.trigger_release) { down = false; release(act, why); act.clear(); }
         if (!down && v <= s.trigger_release) armed = true;
     }
     void hold_action(bool& state, bool want, const char* action, const char* why) {

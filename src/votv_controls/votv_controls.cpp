@@ -132,6 +132,7 @@ public:
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
         mask_for_pointer(p);
+        holster_input(p);
         mask_grip_near_keypad(p);
         mapper_.update(p, t);
         smooth_turn(p, t);
@@ -168,6 +169,36 @@ public:
             }
         }
         if (!out.empty()) API::get()->dispatch_lua_event("votv_tip", out.c_str());
+    }
+
+    // Flashlight holster (flash_holster=1; user 2026-11-29: "physical holster placement on the body, so I can pull it
+    // out and then ... turn it on and off with the press of a button on the matching controller"). votv_hands.lua owns
+    // the holster and flags each hand through BoundsScale: 21/23 = holding the flashlight, 22/23 = hand at the holster.
+    // A grip press at the holster is kept from the game (left grip is the layer) and sent to Lua as "grab <side>"
+    // (Lua draws or stows). While a hand holds it, that hand's trigger sends the game's flashlight key (tap = on/off,
+    // hold = beam mode, exactly as the keyboard F in mainPlayer_C), instead of its normal action.
+    void holster_input(votv::PadState& p) {
+        mapper_.trigger_action[0].clear(); mapper_.trigger_action[1].clear();
+        if (!flash_holster_) { holster_masked_[0] = holster_masked_[1] = false; return; }
+        const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
+        for (int side = 0; side < 2; ++side) {
+            const int f = hands_.flag(side);
+            const bool holding = f == 21 || f == 23, near = f == 22 || f == 23;
+            const int logical = mapper_.s.left_handed ? 1 - side : side;
+            if (holding) mapper_.trigger_action[logical] = "flashlight";
+            if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its trigger = flashlight" : " hand let go")); }
+            const bool down = (p.buttons & bits[side]) != 0;
+            if (down && !holster_grip_was_[side]) {
+                holster_masked_[side] = near;
+                if (near) {
+                    event(std::string("flashlight: ") + (side ? "right" : "left") + " grip at the holster (kept from the game)");
+                    API::get()->dispatch_lua_event("votv_flash", side ? "grab 1" : "grab 0");
+                }
+            }
+            if (!down) holster_masked_[side] = false;
+            holster_grip_was_[side] = down;
+            if (holster_masked_[side]) p.buttons &= ~bits[side];
+        }
     }
 
     // The game's look target (mainPlayer_C.lookAtActor, set by LookAtFunction from the aim ray) is a keypad.
@@ -281,6 +312,7 @@ private:
     bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true}, touch_block_aim_{true}, lookat_missing_logged_{false};
     API::UClass* lock_cls_{nullptr};
     float touch_block_cm_{30};
+    bool flash_holster_{true}, holster_masked_[2]{}, holster_grip_was_[2]{}, holster_holding_[2]{};
     bool tip_near_[2]{}, grip_was_[2]{}, grip_masked_[2]{}, tip_fail_logged_[2]{};
     std::vector<API::UObject*> locks_;
     size_t locks_logged_{(size_t)-1};
@@ -358,6 +390,8 @@ private:
         s.menu_hold_ms = num("ctl_menu_hold_ms", s.menu_hold_ms);
         s.run_latch = num("ctl_run_latch", 1) != 0;
         zero_pad_ = num("ctl_zero_pad", 1) != 0;
+        flash_holster_ = num("flash_holster", 1) != 0 && num("flash_on", 1) != 0;
+        s.stick_flashlight = num("ctl_stick_flashlight", flash_holster_ ? 0.f : 1.f) != 0;
         auto& hs = hands_.s;
         hs.on = num("handsp_on", 1) != 0;
         hs.relax = num("handsp_relax", hs.relax);

@@ -256,7 +256,8 @@ data) is a later item.
 | B | R: drop (tap and hold differ) | |
 | Right stick left/right | smooth turn | |
 | Right stick up/down | mouse wheel (hold distance) | menus: scroll |
-| Right stick click | flashlight on/off (light and model in the left hand) | |
+| Left grip at the left hip | draw / put back the flashlight (body holster, `flash_holster=1`) | stays in the hand after letting go |
+| Left trigger while holding the flashlight | flashlight on/off (tap), beam mode (hold) | replaces right stick click (`ctl_stick_flashlight=0`) |
 | Left stick | walk (W/A/S/D) | |
 | Left stick click | run (latched until the stick centres) | |
 | Left trigger | Alt: use equipment | |

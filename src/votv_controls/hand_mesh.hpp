@@ -192,7 +192,8 @@ public:
             const float face = (side ? rface : lface) ? 1.f : 0.f;
             float target[5];
             auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
-            const bool hold = bs != nullptr && std::fabs(*bs - 21.f) < 0.5f;
+            // 20 free, 21 holding the flashlight, 22/23 = same with the hand at the flashlight holster (votv_hands.lua)
+            const bool hold = bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f);
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
@@ -211,6 +212,15 @@ public:
             update_section(h);
         }
         return msg;
+    }
+
+    // votv_hands.lua's per-hand flag (BoundsScale 20..23 once the 9000 marker is consumed), -1 if unknown.
+    int flag(int side) {
+        Hand& h = hands_[side];
+        if (h.comp == nullptr || !API::UObjectHook::exists(h.comp)) return -1;
+        auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
+        if (bs == nullptr || *bs < 19.5f || *bs > 23.5f) return -1;
+        return (int)std::lround(*bs);
     }
 
     // Index fingertip in world space (cm) for votv_touch.lua. pointing = pose on and the index actually straight.

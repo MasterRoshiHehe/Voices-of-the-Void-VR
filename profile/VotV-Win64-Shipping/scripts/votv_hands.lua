@@ -20,8 +20,14 @@ local function log(s) pcall(function() uevr.params.functions.log_info("[votv-han
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
               flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 18.3, flash_hold_tilt = 20,
-              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3 }
+              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3,
+              -- body holster, glow, lit lens, self-blind (flashlight thread 2026-11-29; see the block above make_holster)
+              flash_holster = 1, flash_holster_x = 12, flash_holster_y = -20, flash_holster_z = -55, flash_holster_pitch = -75,
+              flash_holster_yaw = 0, flash_holster_roll = 0, flash_holster_r = 15, flash_holster_follow = 45, flash_holster_settle = 0.5,
+              flash_stow_off = 1, flash_glow = 1, flash_glow_int = 150, flash_glow_radius = 30, flash_glow_x = 5, flash_lit = 1,
+              flash_blind = 1, flash_blind_ev = 5, flash_blind_cone = 15, flash_blind_dist = 250, flash_blind_up = 8, flash_blind_down = 1.5 }
 local active = false
+local st_grab = nil   -- "grab <side>" from votv_controls.dll: grip pressed at the holster
 
 local function parse_cfg(text)
     for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
@@ -35,7 +41,8 @@ end
 pcall(function()
     uevr.sdk.callbacks.on_lua_event(function(name, data)
         if name == "votv_cfg" then parse_cfg(tostring(data)); active = true
-        elseif name == "votv_ctl" then active = true end
+        elseif name == "votv_ctl" then active = true
+        elseif name == "votv_flash" then st_grab = tostring(data) end
     end)
 end)
 
@@ -264,6 +271,7 @@ local function make_built_hand(pawn, side)
     local frame = add_comp(pawn, "Class /Script/Engine.SceneComponent")
     if root == nil or frame == nil then log("hands: AddComponentByClass(SceneComponent) failed"); return end
     st.hand_states[side] = mc_state(root, side)
+    st.roots[side] = root
     frame:K2_AttachToComponent(root, fname("None"), 0, 0, 0, false)
     local m = side == 1 and 1 or -1
     local parts = {}
@@ -367,7 +375,7 @@ end
 -- and curls the fingers from trigger / grip / face buttons. Mesh origin = wrist, +X fingers, +Z back of the hand.
 -- Live: handsp_x/y/z (cm), handsp_pitch/yaw/roll (deg, yaw and roll mirrored on the left hand), hands_scale,
 -- frame placement as the built hands (hands_x/y/z/pitch/yaw/roll).
-st.poly, st.hold = {}, {}
+st.poly, st.hold, st.roots = {}, {}, {}
 -- Flashlight grip (user 2026-11-29: "flashlight actually held in the hand with a matching hand pose"; round 2: full
 -- wrap, thumb over the top, no clipping, head past the index finger). While the light is on, the flashlight hand turns
 -- so the barrel runs along the controller's forward axis and the plugin blends it into the hold pose
@@ -442,6 +450,202 @@ end
 local function calibrate_hand(side) end   -- v1 leftover, nothing to measure in v2
 local function apply_hand_offsets() for side = 0, 1 do if st.hand_bone and st.hand_bone[side] then pose_hand(side) else pose_built(side); place_poly(side) end end end
 
+-- ===== Flashlight: body holster, glow, lit lens, self-blind (flashlight thread, 2026-11-29) =====
+-- User 2026-11-29: "flash light should have a physical holster placement on the body, so I can pull it out and then
+-- ... turn it on and off with the press of a button on the matching controller"; "when I look at the flashlights
+-- bulb, it looks like it is shut off"; "if I point the flashlight to my face, I should be blinded"; "the vr hands
+-- doesn't receive light from the flashlight".
+-- Holster (flash_holster=1, PolyOne hands only): a point on the body, flash_holster_x/y/z cm (forward / right /
+-- down) from the head in the body's yaw. The body yaw follows the head yaw outside flash_holster_follow degrees and
+-- settles towards it at flash_holster_settle per second while the head is level, so looking down at the holster
+-- doesn't move it. The stowed flashlight hangs there (beam pitched flash_holster_pitch). Grip on the flash_hand
+-- within flash_holster_r cm: votv_controls.dll keeps that grip from the game and sends "grab", which draws or stows
+-- (the flashlight stays in the hand after the grip is let go: the left grip is also the button layer). Stowing turns
+-- the light off (flash_stow_off) the way the game's F tap does (mainPlayer_C.flashlight = false; "Flashlight Update").
+-- While drawn, the dll makes that hand's trigger the game's flashlight key (tap on/off, hold = beam mode), and the
+-- right stick click no longer sends F (ctl_stick_flashlight).
+-- Glow (flash_glow): a small point light just ahead of the lens, as the game's own crank flashlight has
+-- (prop_equipment_flashlight_c.PointLight: intensity 150, radius 20, no shadows, 5 cm ahead), so the lens, the
+-- holding hand and anything close get light. Lit lens (flash_lit): while on, the model swaps to the game's own
+-- /Game/meshes/flashlight/inst_flashlight_lit (tex_fleshlight_glow). Self-blind (flash_blind): when the beam points
+-- at the head (within flash_blind_cone degrees, closer than flash_blind_dist cm) and the face looks into it, the
+-- player camera's exposure bias rises up to flash_blind_ev stops (rate flash_blind_up per s, fades at
+-- flash_blind_down), the same Camera.PostProcessSettings the game itself writes (mainPlayer_C, DOF and blendables).
+local function norm180(a) a = a % 360; if a > 180 then a = a - 360 end; return a end
+local function holster_mode() return cfg.flash_holster ~= 0 and cfg.hands_style == 4 and st.poly[cfg.flash_hand] ~= nil and st.holster ~= nil end
+local function dist3(a, b) return math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2 + (a.Z - b.Z) ^ 2) end
+
+local function load_object(kind, path)
+    local o = find(kind .. " " .. path)
+    if o ~= nil then return o end
+    pcall(function()
+        local c = find("Class /Script/Engine.KismetSystemLibrary")
+        local k = c:get_class_default_object()
+        local ref = k:Conv_SoftObjPathToSoftObjRef(k:MakeSoftObjectPath(path))
+        if not pcall(function() o = k:LoadAsset_Blocking(ref) end) then o = nil end
+        if o == nil then o = k:Conv_SoftObjectReferenceToObject(ref) end
+    end)
+    return o or find(kind .. " " .. path)
+end
+
+-- Head: a scene component UEVR drives to the HMD (motion controller state hand 2). If UEVR doesn't move it (it
+-- stays on the pawn or sits on a controller), the game camera is used instead; logged once.
+local function make_head(pawn)
+    local c = add_comp(pawn, "Class /Script/Engine.SceneComponent")
+    if c == nil then return end
+    st.head = c
+    pcall(function() st.head_state = mc_state(c, 2) end)
+    st.head_ok, st.head_t = nil, 0
+end
+local function head_pose(pawn)
+    if st.head ~= nil and st.head_ok ~= false then
+        local l = st.head:K2_GetComponentLocation()
+        if st.head_ok == nil then
+            local a = pawn:K2_GetActorLocation()
+            local on_hand = false
+            for side = 0, 1 do if st.roots[side] ~= nil and dist3(l, st.roots[side]:K2_GetComponentLocation()) < 2 then on_hand = true end end
+            if st.t > 3 then
+                st.head_ok = dist3(l, a) > 1 and not on_hand
+                local cl = pawn.Camera:K2_GetComponentLocation()
+                log(string.format("flashlight: head tracking %s (HMD component %.0f cm from the pawn, %.0f cm from the game camera)",
+                    st.head_ok and "from the HMD" or "falls back to the game camera", dist3(l, a), dist3(l, cl)))
+            end
+        end
+        if st.head_ok ~= false then return l, st.head:K2_GetComponentRotation() end
+    end
+    local cam = pawn.Camera
+    return cam:K2_GetComponentLocation(), cam:K2_GetComponentRotation()
+end
+
+local function make_holster(pawn)
+    local c = add_comp(pawn, "Class /Script/Engine.SceneComponent")
+    if c == nil then log("flashlight: holster component failed"); return end
+    st.holster, st.drawn, st.body_rel = c, false, nil
+    log("flashlight: holster made (stowed)")
+end
+
+local function place_holster(pawn, delta)
+    local hl, hr = head_pose(pawn)
+    local pyaw = pawn:K2_GetActorRotation().Yaw
+    local rel = norm180(hr.Yaw - pyaw)
+    if st.body_rel == nil then st.body_rel = rel end
+    local d, dz = norm180(rel - st.body_rel), cfg.flash_holster_follow
+    if d > dz then st.body_rel = st.body_rel + d - dz elseif d < -dz then st.body_rel = st.body_rel + d + dz end
+    if math.abs(hr.Pitch) < 30 then st.body_rel = st.body_rel + norm180(rel - st.body_rel) * math.min(1, delta * cfg.flash_holster_settle) end
+    local yaw = pyaw + st.body_rel
+    local c, s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    local x, y = cfg.flash_holster_x, cfg.flash_holster_y
+    local loc = vec(hl.X + c * x - s * y, hl.Y + s * x + c * y, hl.Z + cfg.flash_holster_z)
+    st.holster:K2_SetWorldLocationAndRotation(loc, rot(cfg.flash_holster_pitch, yaw + cfg.flash_holster_yaw, cfg.flash_holster_roll), false, struct("ScriptStruct /Script/Engine.HitResult"), false)
+    return loc
+end
+
+-- Light (and the model and glow hanging off it) on the hand when drawn, else in the holster at the same grip point.
+local function attach_light()
+    if st.light == nil then return end
+    if holster_mode() and not st.drawn then
+        local h = struct("ScriptStruct /Script/Engine.HitResult")
+        st.light:K2_AttachToComponent(st.holster, fname("None"), 0, 0, 0, false)
+        st.light:K2_SetRelativeLocation(vec(cfg.flash_hold_beam, 0, 0), false, h, false)
+        st.light:K2_SetRelativeRotation(rot(0, 0, 0), false, h, false)
+    elseif st.poly[cfg.flash_hand] ~= nil and st.light_state == nil then
+        st.light:K2_AttachToComponent(st.poly[cfg.flash_hand], fname("None"), 0, 0, 0, false)
+        light_on_hand(cfg.flash_hand)
+    end
+end
+
+local function game_flashlight_off(pawn)
+    local on = false
+    pcall(function() on = pawn.flashlight == true end)
+    if not on then return end
+    local ok, err = pcall(function() pawn.flashlight = false; pawn["Flashlight Update"](pawn) end)
+    log("flashlight: stowed while on, turned off the game's way " .. (ok and "ok" or ("FAILED: " .. tostring(err))))
+end
+
+local function equipped(pawn)
+    local e = true
+    pcall(function() local v = pawn.equipped_Flashlight; if v ~= nil then e = v == true end end)
+    return e
+end
+
+local function update_holster(pawn, delta)
+    if not holster_mode() then st.near = false; return end
+    local loc = place_holster(pawn, delta)
+    local eq = equipped(pawn)
+    if not eq and st.drawn then st.drawn = false; attach_light(); log("flashlight: not equipped any more, back to the holster") end
+    local root = st.roots[cfg.flash_hand]
+    st.near = eq and root ~= nil and dist3(root:K2_GetComponentLocation(), loc) < cfg.flash_holster_r
+    if st_grab ~= nil then
+        local side = tonumber(st_grab:match("grab (%d)"))
+        st_grab = nil
+        if side == cfg.flash_hand and eq then
+            st.drawn = not st.drawn
+            if not st.drawn and cfg.flash_stow_off ~= 0 then game_flashlight_off(pawn) end
+            attach_light()
+            log("flashlight: " .. (st.drawn and "drawn from" or "put back in") .. " the holster")
+        end
+    end
+end
+
+local function make_glow(pawn)
+    if cfg.flash_glow == 0 or st.light == nil then return end
+    local g = add_comp(pawn, "Class /Script/Engine.PointLightComponent")
+    if g == nil then log("flashlight: glow light failed"); return end
+    pcall(function() g:SetMobility(2) end)
+    pcall(function() g:SetCastShadows(false) end)
+    pcall(function() g:SetSourceRadius(10) end)
+    pcall(function() g:SetIntensity(cfg.flash_glow_int) end)
+    pcall(function() g:SetAttenuationRadius(cfg.flash_glow_radius) end)
+    pcall(function() g:SetLightColor(st.light:GetLightColor(), true) end)
+    g:K2_AttachToComponent(st.light, fname("None"), 0, 0, 0, false)
+    g:K2_SetRelativeLocation(vec(cfg.flash_glow_x, 0, 0), false, struct("ScriptStruct /Script/Engine.HitResult"), false)
+    g:SetVisibility(false, false)
+    st.glow = g
+    log("flashlight: glow light made")
+end
+
+local function update_blind(pawn, delta)
+    local target = 0
+    if cfg.flash_blind ~= 0 and st.light_on and st.light ~= nil then
+        local hl, hr = head_pose(pawn)
+        local ll, lf = st.light:K2_GetComponentLocation(), st.light:GetForwardVector()
+        local dx, dy, dz = hl.X - ll.X, hl.Y - ll.Y, hl.Z - ll.Z
+        local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if d > 1 and d < cfg.flash_blind_dist then
+            local ang = math.deg(math.acos(math.max(-1, math.min(1, (dx * lf.X + dy * lf.Y + dz * lf.Z) / d))))
+            local hf = kml:GetForwardVector(hr)
+            local face = -(dx * hf.X + dy * hf.Y + dz * hf.Z) / d   -- 1 = looking straight into the light
+            if ang < cfg.flash_blind_cone and face > 0.2 then
+                target = (1 - ang / cfg.flash_blind_cone) * math.sqrt(1 - d / cfg.flash_blind_dist) * math.min(1, (face - 0.2) / 0.5)
+            end
+        end
+    end
+    local rate = target > (st.blind or 0) and cfg.flash_blind_up or cfg.flash_blind_down
+    st.blind = (st.blind or 0) + (target - (st.blind or 0)) * math.min(1, delta * rate)
+    if st.blind < 0.002 and not st.blind_set then return end
+    local cam = pawn.Camera
+    local pps = cam.PostProcessSettings
+    if st.blind_saved == nil then st.blind_saved = { on = pps.bOverride_AutoExposureBias, bias = pps.AutoExposureBias } end
+    if st.blind < 0.002 then
+        pps.bOverride_AutoExposureBias = st.blind_saved.on; pps.AutoExposureBias = st.blind_saved.bias
+        if st.blind_copy then cam.PostProcessSettings = pps end
+        st.blind_set = false; log("flashlight: glare over")
+        return
+    end
+    local base = st.blind_saved.on and st.blind_saved.bias or 0
+    pps.bOverride_AutoExposureBias = true
+    pps.AutoExposureBias = base + st.blind * cfg.flash_blind_ev
+    if st.blind_copy then cam.PostProcessSettings = pps end
+    if not st.blind_set then
+        st.blind_set = true
+        -- struct access may be a copy; if the write didn't reach the camera, write the whole struct back from now on
+        local now = cam.PostProcessSettings.AutoExposureBias
+        if math.abs((now or 0) - pps.AutoExposureBias) > 0.01 then st.blind_copy = true; cam.PostProcessSettings = pps end
+        log(string.format("flashlight: glare start (beam in the face), exposure bias %.2f %s", pps.AutoExposureBias, st.blind_copy and "(struct written back)" or "(in place)"))
+    end
+end
+
+
 -- Run 16:55 (user): "my player body is stuck to my left hand" with only the flashlight attached, so moving the
 -- game's own light_R drags other parts of the player with it. The game's light stays where it is (dark: its
 -- intensity is moved to ours each tick) and our own SpotLight on the controller shines instead.
@@ -499,9 +703,10 @@ local function make_flashlight(pawn)
             tostring(light.InnerConeAngle), tostring(light.OuterConeAngle), tostring(light.IESTexture ~= nil), tostring(light.Mobility)))
     end)
     if cfg.hands_style == 4 and cfg.flash_hold ~= 0 and st.poly[cfg.flash_hand] ~= nil then
-        mine:K2_AttachToComponent(st.poly[cfg.flash_hand], fname("None"), 0, 0, 0, false)
-        light_on_hand(cfg.flash_hand)
-        log("flashlight: light held in the " .. (cfg.flash_hand == 1 and "right" or "left") .. " hand")
+        if cfg.flash_holster ~= 0 then make_head(pawn); make_holster(pawn) end
+        attach_light()
+        make_glow(pawn)
+        log("flashlight: light " .. (holster_mode() and "in the body holster" or ("held in the " .. (cfg.flash_hand == 1 and "right" or "left") .. " hand")))
         return
     end
     st.light_state = mc_state(mine, cfg.flash_hand)
@@ -517,7 +722,11 @@ local function sync_light()
     local on = g:IsVisible()
     local gi = g.Intensity
     if gi ~= nil and gi > 0 then st.game_int = gi; g:SetIntensity(0) end
-    if on ~= st.light_on then st.light_on = on; m:SetVisibility(on, false); log("flashlight light " .. (on and "on" or "off")) end
+    if on ~= st.light_on then
+        st.light_on = on; m:SetVisibility(on, false); log("flashlight light " .. (on and "on" or "off"))
+        if st.glow ~= nil then pcall(function() st.glow:SetVisibility(on and cfg.flash_glow ~= 0, false) end) end
+        if st.torch ~= nil and st.lit_mat ~= nil then pcall(function() st.torch:SetMaterial(0, (on and cfg.flash_lit ~= 0) and st.lit_mat or st.plain_mat) end) end
+    end
     -- copy the game's intensity only when our light got the game's falloff mode too; otherwise it would be dark
     local same_falloff = false
     pcall(function() same_falloff = m.bUseInverseSquaredFalloff == g.bUseInverseSquaredFalloff end)
@@ -537,6 +746,10 @@ local function make_torch_model(pawn)
         log("flashlight model materials: " .. table.concat(list, " "))
     end)
     if cfg.flash_lens_slot >= 0 then pcall(function() comp:SetMaterial(cfg.flash_lens_slot, comp:GetMaterial(0)) end) end
+    pcall(function() st.plain_mat = comp:GetMaterial(0) end)
+    st.lit_mat = load_object("MaterialInstanceConstant", "/Game/meshes/flashlight/inst_flashlight_lit.inst_flashlight_lit")
+    log("flashlight: lit lens material " .. (st.lit_mat ~= nil and "loaded" or "NOT found"))
+    if st.lit_mat ~= nil and st.light_on and cfg.flash_lit ~= 0 then pcall(function() comp:SetMaterial(0, st.lit_mat) end) end
     pcall(function() comp:SetCollisionEnabled(0) end)
     pcall(function() comp:SetCastShadow(false) end)
     comp:SetVisibility(false, false)
@@ -559,7 +772,9 @@ end
 local function setup(pawn)
     st.pawn = pawn
     st.hands, st.hand_states, st.hand_base, st.calibrated, st.hand_bone = {}, {}, {}, {}, {}
-    st.poly, st.hold = {}, {}
+    st.poly, st.hold, st.roots = {}, {}, {}
+    st.head, st.head_state, st.head_ok, st.holster, st.drawn, st.near, st.body_rel, st.glow = nil, nil, nil, nil, false, false, nil, nil
+    st.lit_mat, st.plain_mat, st.blind, st.blind_set, st.blind_saved, st.blind_copy = nil, nil, 0, false, nil, nil
     st.light, st.light_state, st.torch, st.torch_state, st.torch_vis = nil, nil, nil, nil, nil
     st.game_light, st.light_on, st.light_int = nil, nil, 0
     if not libs() then log("setup: Kismet libraries not found"); return end
@@ -614,7 +829,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if pawn ~= st.pawn or not UEVR_UObjectHook.exists(st.pawn) then setup(pawn) end
         -- drop references to anything destroyed (level change, respawn) before using it
         local function gone(o) return o ~= nil and not UEVR_UObjectHook.exists(o) end
-        if gone(st.light) or gone(st.game_light) or gone(st.torch) or gone(st.hands[0]) or gone(st.hands[1]) then setup(pawn) end
+        if gone(st.light) or gone(st.game_light) or gone(st.torch) or gone(st.holster) or gone(st.hands[0]) or gone(st.hands[1]) then setup(pawn) end
         st.t = st.t + delta
         -- calibrate each hand copy on the first tick after UEVR placed it
         for side = 0, 1 do
@@ -622,7 +837,12 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
         if cfg._dirty then cfg._dirty = false; apply_hand_offsets()
             if st.light_state then st.light_state:set_hand(cfg.flash_hand); set_offset(st.light_state, cfg.flash_x, cfg.flash_y, cfg.flash_z)
-            elseif st.light ~= nil then pcall(light_on_hand, cfg.flash_hand) end
+            elseif st.light ~= nil then pcall(attach_light) end
+            if st.glow ~= nil then pcall(function()
+                st.glow:SetIntensity(cfg.flash_glow_int); st.glow:SetAttenuationRadius(cfg.flash_glow_radius)
+                st.glow:K2_SetRelativeLocation(vec(cfg.flash_glow_x, 0, 0), false, struct("ScriptStruct /Script/Engine.HitResult"), false)
+                st.glow:SetVisibility(st.light_on == true and cfg.flash_glow ~= 0, false)
+            end) end
             if st.torch_state then st.torch_state:set_hand(cfg.flash_hand) end
             if st.torch and st.torch_state == nil then pcall(function()
                 st.torch:K2_SetRelativeRotation(rot(0, cfg.flash_model_yaw, 0), false, struct("ScriptStruct /Script/Engine.HitResult"), false)
@@ -636,19 +856,24 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
             make_torch_model(pawn)
         end
         pcall(sync_light)
+        do local ok2, e2 = pcall(update_holster, pawn, delta); if not ok2 and not st.holster_err then st.holster_err = true; log("holster error " .. tostring(e2)) end end
+        do local ok2, e2 = pcall(update_blind, pawn, delta); if not ok2 and not st.blind_err then st.blind_err = true; log("glare error " .. tostring(e2)) end end
         pcall(hand_diag, delta)
         if st.torch ~= nil and st.game_light ~= nil then
-            local on = cfg.flash_model ~= 0 and st.game_light:IsVisible()
+            -- holster: the model is on the body or in the hand whenever the flashlight is equipped
+            local on = cfg.flash_model ~= 0 and ((holster_mode() and equipped(pawn)) or st.game_light:IsVisible())
             if on ~= st.torch_vis then st.torch_vis = on; st.torch:SetVisibility(on, false); log("flashlight model " .. (on and "shown" or "hidden")) end
         end
         -- hold pose: tell votv_controls.dll through BoundsScale (20 free, 21 holding) once it has consumed the 9000 marker
         for side = 0, 1 do
             local c = st.poly[side]
             if c ~= nil then
-                local want = cfg.flash_hold ~= 0 and cfg.flash_hand == side and st.light_state == nil and st.light_on == true
+                local want = cfg.flash_hold ~= 0 and cfg.flash_hand == side and st.light_state == nil
+                    and ((holster_mode() and st.drawn) or (not holster_mode() and st.light_on == true))
                 if want ~= (st.hold[side] == true) then st.hold[side] = want; place_poly(side); log("hands: " .. (want and "holding" or "released") .. " the flashlight") end
                 pcall(function()
-                    local bs, target = c.BoundsScale, want and 21 or 20
+                    -- 20 free, 21 holding the flashlight, +2 = hand at the holster (votv_controls.dll: grip there = grab)
+                    local bs, target = c.BoundsScale, 20 + (want and 1 or 0) + ((st.near and cfg.flash_hand == side) and 2 or 0)
                     if bs ~= nil and bs < 100 and math.abs(bs - target) > 0.1 then c:SetBoundsScale(target) end
                 end)
             end
