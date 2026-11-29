@@ -66,16 +66,16 @@ inline std::optional<Screen> place_screen(Vec3 head_pos, Quat head_rot, const Sc
     return s;
 }
 
-// UEVR's own UI quad with UI_FollowView=false (the menu script forces it): world-fixed in UEVR's pose space,
-// i.e. relative to the standing origin and rotation offset that get_pose already applies (head poses at
-// activation log as ~(0,0,0), 2026-11-29). Centre (UI_X_Offset, UI_Y_Offset, -UI_Distance), facing +Z,
-// UI_Size wide, UI_Size / (ui_width / ui_height) high. Unlike place_screen, it ignores the head pose.
-inline Screen place_screen_fixed(const ScreenModel& m) {
+// UEVR's own UI quad with UI_FollowView=false (the menu script forces it): world-fixed at UEVR's standing
+// origin, turned by its rotation offset (runs 17:27/17:38 2026-11-29: get_pose is not relative to the standing
+// origin; the standing origin logged equal to the head position). Centre origin + rot * (UI_X_Offset,
+// UI_Y_Offset, -UI_Distance), UI_Size wide, UI_Size / (ui_width / ui_height) high. Ignores the head pose.
+inline Screen place_screen_fixed(const ScreenModel& m, Vec3 origin = {}, Quat rot = {}) {
     Screen s;
-    s.right = {1, 0, 0};
-    s.up = {0, 1, 0};
-    s.normal = {0, 0, 1};
-    s.center = {m.offset_right, m.offset_up, -m.distance};
+    s.right = rotate(rot, {1, 0, 0});
+    s.up = rotate(rot, {0, 1, 0});
+    s.normal = rotate(rot, {0, 0, 1});
+    s.center = origin + rotate(rot, {m.offset_right, m.offset_up, -m.distance});
     s.width = m.width;
     s.height = m.width / m.aspect;
     return s;

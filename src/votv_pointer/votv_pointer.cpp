@@ -193,7 +193,11 @@ public:
         // Pinned (default): the head pose captured at activation, matching the menu script's world-fixed quad.
         // Default: UEVR's own quad (world-fixed with UI_FollowView=false, which the menu script forces).
         std::optional<votv::Screen> screen;
-        if (s_.uevr_screen && !uevr_follow_) screen = votv::place_screen_fixed(uevr_m_);
+        if (s_.uevr_screen && !uevr_follow_) {
+            auto so = API::VR::get_standing_origin();
+            auto ro = API::VR::get_rotation_offset();
+            screen = votv::place_screen_fixed(uevr_m_, {so.x, so.y, so.z}, {ro.x, ro.y, ro.z, ro.w});
+        }
         else if (s_.uevr_screen) screen = votv::place_screen(head, hq, uevr_m_);  // shortcut: follow-view modelled yaw-only, only if the menu pin is off
         else screen = votv::place_screen(s_.follow_yaw ? head : pin_head_, s_.follow_yaw ? hq : pin_rot_, s_.screen);
         std::optional<votv::Hit> hit;
@@ -332,12 +336,31 @@ public:
     // and its scene target. Drawn right after Slate drew the window (render thread). Each is switchable
     // (ptr_dot_ui, ptr_dot_scene) and its size is logged once.
     void on_post_slate_draw_window(UEVR_FSlateRHIRendererHandle, UEVR_FViewportInfoHandle) override {
+        log_ui_target();
         if (!g_active.load() || !dot_visible_) return;
         auto r = API::get()->param()->renderer;
         if (r == nullptr || r->renderer_type != UEVR_RENDERER_D3D11) return;
         if (s_.dot_ui) draw_into_uevr_rt(API::StereoHook::get_ui_render_target(), ui_rt_, "UI");
         if (s_.dot_scene) draw_into_uevr_rt(API::StereoHook::get_scene_render_target(), scene_rt_, "scene");
     }
+
+    // HUD-shift evidence (2026-11-29): UEVR's UI target size vs the game window, logged whenever either changes,
+    // also in stereo gameplay. Slate draws the window's size into the target's top-left.
+    void log_ui_target() {
+        auto rhi = API::StereoHook::get_ui_render_target();
+        auto tex = rhi ? (ID3D11Texture2D*)rhi->get_native_resource() : nullptr;
+        if (tex == nullptr) return;
+        D3D11_TEXTURE2D_DESC d{};
+        tex->GetDesc(&d);
+        RECT rc{};
+        if (HWND h = game_hwnd()) { DpiScope dpi; GetClientRect(h, &rc); }
+        if (d.Width == ui_log_w_ && d.Height == ui_log_h_ && rc.right == ui_log_cw_ && rc.bottom == ui_log_ch_) return;
+        ui_log_w_ = d.Width; ui_log_h_ = d.Height; ui_log_cw_ = rc.right; ui_log_ch_ = rc.bottom;
+        log("ui target %ux%u, game client %ldx%ld%s", d.Width, d.Height, rc.right, rc.bottom,
+            (rc.right > 0 && ((UINT)rc.right != d.Width || (UINT)rc.bottom != d.Height)) ? " (MISMATCH: UI drawn into the top-left part)" : "");
+    }
+    UINT ui_log_w_ = 0, ui_log_h_ = 0;
+    LONG ui_log_cw_ = 0, ui_log_ch_ = 0;
 
     struct RtCache { void* tex = nullptr; ID3D11RenderTargetView* rtv = nullptr; bool logged = false; bool failed = false; };
 

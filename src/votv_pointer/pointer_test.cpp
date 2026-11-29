@@ -72,6 +72,13 @@ int main() {
         auto fu = place_screen_fixed(u);
         auto fuh = hit_screen(fu, {0, 0.1f, 0}, {0, 0, -1});
         check(fuh && near(fuh->v, 0.5f), "fixed quad: UI_Y_Offset raises the centre");
+        // Standing origin (-0.01,-0.06,-0.13) as logged 17:38: the quad moves with it.
+        auto fo = place_screen_fixed(ScreenModel{}, {-0.01f, -0.06f, -0.13f});
+        check(near(fo.center.z, -2.13f) && near(fo.center.y, -0.06f), "fixed quad: centred on the standing origin");
+        auto foh = hit_screen(fo, {-0.01f, -0.06f, -0.13f}, {0, 0, -1});
+        check(foh && near(foh->u, 0.5f) && near(foh->v, 0.5f), "fixed quad: forward ray from the standing origin hits centre");
+        auto fr = place_screen_fixed(ScreenModel{}, {}, yaw_quat(90));
+        check(near(fr.center.x, -2.f) && near(fr.normal.x, 1.f), "fixed quad: rotation offset turns it");
         float tu = 0.6f, tv = 0.4f;
         trim_uv(tu, tv, 0, 0, 1);
         check(near(tu, 0.6f) && near(tv, 0.4f), "trim 0/0/1 is identity");
