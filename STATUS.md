@@ -564,3 +564,7 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - User test 16:00 (marks 2026-11-29_16-00-*): hands much better; thumbs weird; hands ~12% too big; flashlight too far left of the hand.
 - Thumb now bends across the palm (curl axis towards palm + little-finger side), gentler (thumb_deg 25/30/30, press 0.4, grip 0.25). hands_scale 0.88.
 - Flashlight: with hands_style 4 the light (and model) attach to the flashlight hand's mesh just ahead of the fist; while the light is on that hand turns so the fist hole runs along the controller's forward axis and the plugin curls it into a hold pose (BoundsScale 21 = holding). Live: flash_hold, flash_hold_x/y/z, flash_hold_beam, handsp_hold_fingers/thumb. Poses checked with offline renders of the skinned mesh; not seen in headset.
+
+### 2026-11-29 to-do (user 16:06, not started)
+- Flashlight holster on the body: pull the flashlight out physically; turn it on/off with a button on the controller holding it (replaces the current hotkey).
+- Press keypad buttons with the VR hand: index finger, while the trigger is held.

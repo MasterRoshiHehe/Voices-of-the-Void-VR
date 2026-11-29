@@ -22,4 +22,7 @@ $bin = Join-Path $repo 'tools\handmesh'
 if ($LASTEXITCODE -ne 0) { throw 'handmesh build failed' }
 & dotnet (Join-Path $bin 'handmesh.dll') (Join-Path $GameDir 'VotV\Content\Paks') $out
 if ($LASTEXITCODE -ne 0) { throw 'hand mesh export failed' }
+# The flashlight the left hand holds, to size the grip (hand-mesh\flashlight.glb).
+& dotnet (Join-Path $bin 'handmesh.dll') (Join-Path $GameDir 'VotV\Content\Paks') $out 'VotV/Content/meshes/flashlight/flashlight.flashlight' 'flashlight'
+if ($LASTEXITCODE -ne 0) { Write-Warning 'flashlight export failed' }
 Write-Host "In Blender: install vr_hand_poses.zip, then Sidebar (N) > VR Hands > Hand mesh = $(Join-Path $out 'kerfur_hands.glb')"
