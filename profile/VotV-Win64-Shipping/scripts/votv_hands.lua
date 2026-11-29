@@ -419,6 +419,7 @@ local function make_poly_hand(pawn, side)
     local c = add_comp(pawn, "Class /Script/ProceduralMeshComponent.ProceduralMeshComponent")
     if root == nil or frame == nil or c == nil then log("hands: PolyOne: AddComponentByClass failed (ProceduralMeshComponent class " .. tostring(find("Class /Script/ProceduralMeshComponent.ProceduralMeshComponent") ~= nil) .. ")"); return false end
     st.hand_states[side] = mc_state(root, side)
+    st.roots[side] = root   -- run 18:16: missing here, so the holster never saw the hand (distance 1e9)
     frame:K2_AttachToComponent(root, fname("None"), 0, 0, 0, false)
     c:K2_AttachToComponent(frame, fname("None"), 0, 0, 0, false)
     pcall(function() c:SetCollisionEnabled(0) end)
