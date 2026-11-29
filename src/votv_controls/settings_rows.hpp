@@ -1,0 +1,225 @@
+// Rows and pages of the in-headset settings menu (settings_menu.hpp). Adding a setting is one line here.
+// Rules (user's Sims 4 menu): no page over 11 rows + Back (only the first page scrolls), related rows on their own
+// sub page, a plain-words tip on every row (what more/less or On/Off does, and "next start" where true).
+// Every standalone mod gets its own page (project MOD MENU RULE).
+#pragma once
+
+#include "settings_menu.hpp"
+
+namespace vmenu {
+
+inline void build_rows(Menu& m) {
+    auto& R = m.rows;
+    auto page = [&](const char* g, const char* name, const char* parent) {
+        m.add_page(g, name, parent);
+        if (parent[0]) { Row b; b.group = g; b.label = "< Back"; b.kind = Kind::Back; b.tip = "Back to the page above (B or Y does the same)."; R.push_back(b); }
+    };
+    auto link = [&](const char* g, const char* label, const char* to, const char* tip) {
+        Row r; r.group = g; r.label = label; r.kind = Kind::Link; r.link = to; r.tip = tip; R.push_back(r);
+    };
+    auto num = [&](const char* g, const char* label, const char* key, float def, float mn, float mx, float step, const char* fmt, const char* tip, float shown = 1, int comp = -1) -> Row& {
+        Row r; r.group = g; r.label = label; r.key = key; r.def = def; r.min = mn; r.max = mx; r.step = step; r.fmt = fmt; r.tip = tip; r.shown = shown; r.comp = comp;
+        R.push_back(r); return R.back();
+    };
+    auto cm = [&](const char* g, const char* label, const char* key, float def, const char* tip) -> Row& { return num(g, label, key, def, -40, 40, 0.5f, "%.1f cm", tip); };
+    auto deg = [&](const char* g, const char* label, const char* key, float def, const char* tip, int comp = -1) -> Row& {
+        Row& r = num(g, label, key, def, -180, 180, 5, "%.0f deg", tip, 1, comp); r.wrap = true; return r;
+    };
+    auto pct = [&](const char* g, const char* label, const char* key, float def, const char* tip) -> Row& { return num(g, label, key, def, 0, 1, 0.02f, "%.0f %%", tip, 100); };
+    auto tog = [&](const char* g, const char* label, const char* key, float def, const char* tip) -> Row& {
+        Row r; r.group = g; r.label = label; r.key = key; r.kind = Kind::Toggle; r.def = def; r.tip = tip; R.push_back(r); return R.back();
+    };
+    auto choice = [&](const char* g, const char* label, const char* key, float def, std::vector<std::string> names, const char* tip) -> Row& {
+        Row r; r.group = g; r.label = label; r.key = key; r.kind = Kind::Choice; r.def = def; r.choices = std::move(names); r.tip = tip; R.push_back(r); return R.back();
+    };
+    auto act = [&](const char* g, const char* label, int id, const char* tip) -> Row& {
+        Row r; r.group = g; r.label = label; r.kind = Kind::Action; r.action = id; r.tip = tip; R.push_back(r); return R.back();
+    };
+
+    // ---- first page
+    page("main", "VR settings", "");
+    link("main", "Hand placement", "hands", "Move and scale the VR hands on the controllers.");
+    link("main", "Hand rotation", "handrot", "Turn the VR hands on the controllers.");
+    link("main", "Hand poses", "poses", "Finger curl: open hand, buttons, pointing, and the flashlight grip.");
+    link("main", "Menu placement", "menu", "Where this menu opens, how big it is, and how you open it.");
+    link("main", "Game HUD and pause menu", "hud", "Where the game's flat HUD and pause menu sit in front of you (UEVR UI screen).");
+    link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
+    link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
+    link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
+    link("main", "Turning and moving", "turn", "Smooth or snap turning, turn speed, running.");
+    link("main", "Buttons and triggers", "buttons", "How far the triggers go before they count, and button timings.");
+    link("main", "Developer", "dev", "Save your values as new defaults, reload files, debug switches.");
+    { Row r; r.group = "main"; r.label = "Reset all to defaults"; r.kind = Kind::Reset; r.tip = "Press twice within 4 seconds: forgets every value you changed in this menu."; R.push_back(r); }
+
+    // ---- hands (votv_hands.lua frame offsets; PolyOne mesh offsets)
+    page("hands", "Hand placement", "main");
+    tog("hands", "Show hands", "hands_show", 1, "Off hides the VR hands.");
+    cm("hands", "Forward / back", "hands_x", -8, "More moves both hands forward along the controllers, less pulls them back.");
+    cm("hands", "Out / in", "hands_y", 2, "More moves both hands outwards (away from each other), less inwards.");
+    cm("hands", "Up / down", "hands_z", 0, "More moves both hands up, less down.");
+    num("hands", "Size", "hands_scale", 0.88f, 0.5f, 1.5f, 0.01f, "%.0f %%", "Bigger or smaller hands. 100 % is the model's own size.", 100);
+    cm("hands", "Mesh forward / back", "handsp_x", -6, "Fine offset of the hand model inside the hand frame (forward / back). Mostly for lining up the grip.");
+    cm("hands", "Mesh out / in", "handsp_y", 0, "Fine offset of the hand model inside the hand frame (outwards / inwards).");
+    cm("hands", "Mesh up / down", "handsp_z", 0, "Fine offset of the hand model inside the hand frame (up / down).");
+
+    page("handrot", "Hand rotation", "main");
+    deg("handrot", "Tilt (pitch)", "hands_pitch", 0, "Tips both hands up or down around the controller.");
+    deg("handrot", "Turn (yaw)", "hands_yaw", 0, "Turns both hands left or right (mirrored, so both turn outwards or inwards).");
+    deg("handrot", "Roll", "hands_roll", 0, "Rolls both hands around the forearm axis (mirrored).");
+    deg("handrot", "Mesh tilt", "handsp_pitch", 0, "Fine tilt of the hand model inside the hand frame.");
+    deg("handrot", "Mesh turn", "handsp_yaw", 0, "Fine turn of the hand model inside the hand frame (mirrored).");
+    deg("handrot", "Mesh roll", "handsp_roll", 90, "Fine roll of the hand model inside the hand frame (mirrored).");
+
+    // ---- poses (hand_mesh.hpp HandSettings)
+    page("poses", "Hand poses", "main");
+    tog("poses", "Animated fingers", "handsp_on", 1, "Off leaves the fingers in the open pose whatever you press.");
+    link("poses", "Open hand and buttons", "anim", "How curled the hand is at rest, and how far the trigger, grip and thumb buttons curl it.");
+    link("poses", "Pointing", "point", "The pointing pose (grip held, trigger released) used for pressing keypads.");
+    link("poses", "Flashlight grip: thumb", "hold_thumb", "Thumb joint angles while holding the flashlight.");
+    link("poses", "Flashlight grip: index, middle", "hold_im", "Index and middle finger joint angles while holding the flashlight.");
+    link("poses", "Flashlight grip: ring, pinky", "hold_rp", "Ring and pinky finger joint angles while holding the flashlight.");
+
+    page("anim", "Open hand and buttons", "poses");
+    pct("anim", "Resting curl", "handsp_relax", 0.12f, "How curled the fingers are when you touch nothing. 0 % is a flat hand.");
+    pct("anim", "Trigger curl", "handsp_trigger", 0.85f, "How far the index finger curls with the trigger fully pulled.");
+    pct("anim", "Grip curl", "handsp_grip", 0.85f, "How far the middle, ring and pinky fingers curl with the grip fully held.");
+    pct("anim", "Thumb on a button", "handsp_thumb_press", 0.4f, "How far the thumb bends when it presses A/B/X/Y or the stick.");
+    pct("anim", "Thumb with grip", "handsp_thumb_grip", 0.25f, "How far the thumb bends while the grip is held.");
+    num("anim", "Finger speed", "handsp_speed", 18, 2, 40, 1, "%.0f", "How fast the fingers follow the buttons. More is snappier, less is smoother.");
+
+    page("point", "Pointing", "poses");
+    tog("point", "Pointing pose", "touch_point", 1, "On: grip held with the trigger released points the index finger.");
+    pct("point", "Trigger limit", "touch_point_trig", 0.3f, "Trigger pulled past this ends the pointing pose (fist).");
+    pct("point", "Other fingers curl", "touch_point_curl", 0.9f, "How curled the middle, ring and pinky fingers are while pointing.");
+    pct("point", "Thumb curl", "touch_point_thumb", 0.5f, "How curled the thumb is while pointing.");
+
+    page("hold_thumb", "Grip: thumb", "poses");
+    deg("hold_thumb", "Thumb base", "handsp_hold_thumb", 0, "Thumb base joint bend while holding the flashlight.", 0);
+    deg("hold_thumb", "Thumb middle", "handsp_hold_thumb", -15, "Thumb middle joint bend while holding the flashlight.", 1);
+    deg("hold_thumb", "Thumb tip", "handsp_hold_thumb", 15, "Thumb tip joint bend while holding the flashlight.", 2);
+    deg("hold_thumb", "Thumb swing across", "handsp_hold_thumb_swing", -30, "Swings the thumb across the palm (around the palm's normal).", 0);
+    deg("hold_thumb", "Thumb swing up", "handsp_hold_thumb_swing", 40, "Lifts the thumb up onto the barrel.", 1);
+
+    auto finger = [&](const char* g, const char* name, const char* key, const float d[3]) {
+        static const char* jn[3] = {"knuckle", "middle", "tip"};
+        for (int j = 0; j < 3; ++j)
+            deg(g, (std::string(name) + " " + jn[j]).c_str(), key, d[j], (std::string(name) + " finger " + jn[j] + " joint bend while holding the flashlight.").c_str(), j);
+    };
+    static const float d_index[3] = {35, 55, 50}, d_middle[3] = {45, 50, 50}, d_ring[3] = {35, 50, 50}, d_pinky[3] = {30, 50, 30};
+    page("hold_im", "Grip: index, middle", "poses");
+    finger("hold_im", "Index", "handsp_hold_index", d_index);
+    finger("hold_im", "Middle", "handsp_hold_middle", d_middle);
+    page("hold_rp", "Grip: ring, pinky", "poses");
+    finger("hold_rp", "Ring", "handsp_hold_ring", d_ring);
+    finger("hold_rp", "Pinky", "handsp_hold_pinky", d_pinky);
+
+    // ---- this menu
+    page("menu", "Menu placement", "main");
+    num("menu", "Distance", "vrmenu_dist", 75, 30, 150, 5, "%.0f cm", "How far in front of your eyes the menu opens. Takes effect the next time it opens.");
+    num("menu", "Height", "vrmenu_down", 8, -40, 60, 2, "%.0f cm", "How far below eye level the menu opens. Next time it opens.");
+    num("menu", "Sideways", "vrmenu_right", 0, -60, 60, 2, "%.0f cm", "More opens the menu to your right, less to your left. Next time it opens.");
+    num("menu", "Width", "vrmenu_width", 62, 30, 120, 2, "%.0f cm", "Menu size. Next time it opens.");
+    num("menu", "Tilt", "vrmenu_tilt", 0, -45, 45, 5, "%.0f deg", "Leans the top of the menu away from you (more) or towards you (less). Next time it opens.");
+    num("menu", "Hold B to open", "vrmenu_hold_ms", 500, 200, 2000, 50, "%.0f ms", "How long B must be held to open this menu. A shorter press of B still drops the held object.");
+    tog("menu", "Laser beam", "vrmenu_beam", 1, "Off hides the laser beam (the dot on the menu stays).");
+    act("menu", "Place it here now", kActReplace, "Moves the open menu in front of you with the values above.");
+
+    // ---- UEVR UI screen (game HUD, pause menu): UEVR mod values, applied live
+    page("hud", "Game HUD and pause menu", "main");
+    num("hud", "Distance", "uevr.UI_Distance", 2, 0.5f, 6, 0.1f, "%.1f m", "How far away the game's flat HUD / pause menu screen is.");
+    num("hud", "Size", "uevr.UI_Size", 2, 0.5f, 6, 0.1f, "%.1f m", "How big the game's flat HUD / pause menu screen is.");
+    num("hud", "Sideways", "uevr.UI_X_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD to the right, less to the left.");
+    num("hud", "Up / down", "uevr.UI_Y_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD up, less down.");
+    tog("hud", "Follow head", "uevr.UI_FollowView", 0, "On keeps the HUD in front of your face as you turn your head. Off leaves it where it is (comfort default).");
+
+    // ---- flashlight mod (votv_hands.lua)
+    page("flash", "Flashlight", "main");
+    tog("flash", "Hand-held light", "flash_on", 1, "Off leaves the flashlight on your head as in the flat game.");
+    tog("flash", "Stick click light", "ctl_stick_flashlight", 0, "On: right stick click turns the flashlight on/off (as before the holster). Off: the holding hand's trigger does.");
+    choice("flash", "Hand", "flash_hand", 0, {"Left", "Right"}, "Which hand holds the flashlight.");
+    tog("flash", "Show the flashlight", "flash_model", 1, "Shows the game's flashlight model in your hand while the light is on.");
+    tog("flash", "Hand grips it", "flash_hold", 1, "On: the hand closes around the flashlight (grip pose).");
+    cm("flash", "Grip forward / back", "flash_hold_x", 9, "Moves the held flashlight forward or back in the hand.");
+    cm("flash", "Grip out / in", "flash_hold_y", 0, "Moves the held flashlight outwards or inwards in the hand.");
+    cm("flash", "Grip up / down", "flash_hold_z", 2, "Moves the held flashlight up or down in the hand.");
+    deg("flash", "Grip tilt", "flash_hold_tilt", 20, "Tips the held flashlight forward (more) or back (less).");
+    link("flash", "Body holster", "holster", "Where the flashlight hangs on your body, and how close the hand must be to grab it.");
+    link("flash", "Light, glow and glare", "flashfx", "Brightness, the glowing lens, and being blinded by your own light.");
+
+    page("holster", "Body holster", "flash");
+    tog("holster", "Holster", "flash_holster", 1, "On: grab the flashlight from your body with the grip and put it back there. Off: it is always in the hand.");
+    cm("holster", "Forward / back", "flash_holster_x", 12, "Holster position ahead of your head (in your body's facing direction).");
+    cm("holster", "Right / left", "flash_holster_y", -20, "More moves the holster to your right, less to your left.");
+    num("holster", "Down", "flash_holster_z", -55, -100, 20, 1, "%.0f cm", "Holster height relative to your head (more negative = lower).");
+    deg("holster", "Hang angle", "flash_holster_pitch", -75, "How the stowed flashlight is tipped (beam pitch).");
+    num("holster", "Grab distance", "flash_holster_r", 15, 3, 40, 1, "%.0f cm", "How close the hand must be to the holster for the grip to grab or stow it.");
+    num("holster", "Body turn follow", "flash_holster_follow", 45, 0, 120, 5, "%.0f deg", "The holster turns with you once your head turns further than this from your body.");
+    pct("holster", "Body turn settle", "flash_holster_settle", 0.5f, "How fast the holster settles back in front of your body while you look ahead (per second).");
+    tog("holster", "Off when stowed", "flash_stow_off", 1, "On: putting the flashlight back turns it off.");
+
+    page("flashfx", "Light, glow and glare", "flash");
+    num("flashfx", "Brightness", "flash_intensity", 500, 50, 5000, 50, "%.0f", "Light strength of the hand-held flashlight.");
+    num("flashfx", "Beam start", "flash_hold_beam", 18.3f, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
+    tog("flashfx", "Lit lens", "flash_lit", 1, "On: the lens looks lit while the light is on (the game's own lit flashlight material).");
+    tog("flashfx", "Lens glow", "flash_glow", 1, "A small light just ahead of the lens, so your hand and close things catch light.");
+    num("flashfx", "Glow strength", "flash_glow_int", 150, 0, 2000, 10, "%.0f", "Strength of the lens glow light.");
+    num("flashfx", "Glow radius", "flash_glow_radius", 30, 5, 200, 5, "%.0f cm", "How far the lens glow reaches.");
+    tog("flashfx", "Self glare", "flash_blind", 1, "On: shining the flashlight into your own face blinds you for a moment.");
+    num("flashfx", "Glare strength", "flash_blind_ev", 5, 0, 10, 0.5f, "%.1f stops", "How much brighter the view gets at full glare.");
+    num("flashfx", "Glare cone", "flash_blind_cone", 15, 2, 60, 1, "%.0f deg", "How directly the beam must point at your eyes to glare.");
+    num("flashfx", "Glare distance", "flash_blind_dist", 250, 20, 1000, 10, "%.0f cm", "Glare only when the flashlight is closer than this.");
+
+    // ---- finger touch mod (votv_touch.lua + this plugin)
+    page("touch", "Finger touch", "main");
+    tog("touch", "Finger touch", "touch_on", 1, "Off: keypads go back to aiming and the use button.");
+    tog("touch", "Only while pointing", "touch_need_point", 1, "On: a key registers only with the pointing pose (grip held, trigger released).");
+    num("touch", "Press depth", "touch_depth", 0.2f, 0, 3, 0.05f, "%.2f cm", "How far the fingertip must push into a key before it counts. More is harder to press by accident.");
+    num("touch", "Release", "touch_release", 0.8f, 0, 3, 0.05f, "%.2f cm", "How far the fingertip must come back out before the same key can be pressed again.");
+    num("touch", "Repeat wait", "touch_cooldown_ms", 150, 0, 1000, 10, "%.0f ms", "Shortest time between two key presses.");
+    num("touch", "Search range", "touch_range", 60, 10, 200, 5, "%.0f cm", "How close a keypad must be before touch looks for its keys.");
+    tog("touch", "Block use at keypads", "touch_block_use", 1, "On: grip (E) with the fingertip at a keypad is kept from the game, so only the finger presses keys.");
+    tog("touch", "Block aimed use", "touch_block_aim", 1, "On: pressing grip (E) while aiming at a keypad does nothing.");
+    tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys.");
+    num("touch", "Dot size", "touch_marker_cm", 0.5f, 0.1f, 3, 0.1f, "%.1f cm", "Size of the fingertip dot.");
+    tog("touch", "Vibrate on press", "touch_haptic", 0, "A short buzz when a key registers (off by default: haptics stay off unless you want them).");
+
+    // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
+    page("marks", "Marks", "main");
+    tog("marks", "Marks", "marks.mark_enabled", 1, "Off turns the marks mod off.");
+    tog("marks", "Controller chord", "marks.mark_chord", 1, "On: left grip + right stick click saves a mark.");
+    tog("marks", "Vibrate on mark", "marks.mark_haptic", 1, "One short buzz when a mark is saved, two when it failed.");
+    pct("marks", "Vibration strength", "marks.mark_haptic_amp", 0.6f, "Strength of the mark buzz.");
+    num("marks", "Vibration length", "marks.mark_haptic_ms", 60, 10, 500, 10, "%.0f ms", "Length of the mark buzz.");
+    num("marks", "Shortest gap", "marks.mark_min_interval_ms", 1000, 0, 10000, 250, "%.0f ms", "Marks closer together than this are ignored.");
+
+    // ---- turning, moving (mapper + smooth_turn)
+    page("turn", "Turning and moving", "main");
+    choice("turn", "Turning", "ctl_snap_turn", 0, {"Smooth", "Snap"}, "Smooth turns while the right stick is pushed; snap jumps in steps.");
+    num("turn", "Turn speed", "ctl_turn_speed", 120, 20, 400, 10, "%.0f deg/s", "Smooth turn speed with the right stick fully pushed.");
+    pct("turn", "Turn dead zone", "ctl_turn_deadzone", 0.2f, "How far the right stick must move before turning starts.");
+    pct("turn", "Walk threshold", "ctl_move_threshold", 0.5f, "How far the left stick must move before you walk in that direction.");
+    tog("turn", "Run latch", "ctl_run_latch", 1, "On: clicking the left stick keeps you running until you stop walking.");
+    tog("turn", "Left handed", "ctl_left_handed", 0, "Swaps the controller sides (aim, use and turning on the left).");
+    { Row& r = choice("turn", "Turn method", "ctl_turn_method", 0, {"Game", "UEVR"}, "Game: the game's own turning (default). UEVR: UEVR's view rotation."); r.dev = true; }
+
+    page("buttons", "Buttons and triggers", "main");
+    pct("buttons", "Trigger press", "ctl_trigger_press", 0.55f, "How far a trigger must be pulled to count as pressed.");
+    pct("buttons", "Trigger release", "ctl_trigger_release", 0.35f, "How far a trigger must come back to count as released.");
+    num("buttons", "Menu button hold", "ctl_menu_hold_ms", 1000, 300, 3000, 100, "%.0f ms", "Holding the menu button this long recentres the view; a short press opens the pause menu.");
+    pct("buttons", "Scroll stick", "ctl_wheel_threshold", 0.7f, "How far the right stick must go up/down (with the grip layer) to scroll.");
+    num("buttons", "Scroll repeat", "ctl_wheel_repeat_ms", 250, 50, 1000, 25, "%.0f ms", "Time between scroll steps while the stick stays pushed.");
+    num("buttons", "Object rotate speed", "ctl_rotate_speed", 900, 100, 3000, 50, "%.0f", "How fast a held object turns with the stick in rotate mode.");
+
+    // ---- developer
+    page("dev", "Developer", "main");
+    act("dev", "Save as defaults file", kActSaveDefaults, "Writes every current value to votv_controls_defaults.txt in the UEVR profile, for adopting your values as the shipped defaults.");
+    act("dev", "Recentre view", kActRecentre, "Recentres the VR view (same as holding the menu button).");
+    act("dev", "Reload settings files", kActReloadFiles, "Reads the shipped and your settings files again (after editing them by hand).");
+    tog("dev", "Show developer rows", "vrmenu_dev", 0, "Shows extra rows meant for debugging (orange).");
+    { Row& r = tog("dev", "Hand marker box", "hand_marker_box", 1, "Debug box at the hand aim point."); r.dev = true; }
+    { Row& r = tog("dev", "Touch log", "touch_log", 1, "Writes finger touch events to the UEVR log."); r.dev = true; }
+    { Row& r = num("dev", "Hand bounds", "hands_bounds", 20, 1, 100, 1, "%.0f", "Bounds scale of the hand meshes (keeps them from being culled per eye)."); r.dev = true; }
+    { Row& r = choice("dev", "Triangle sides", "handsp_winding", 2, {"File", "Flipped", "Both"}, "Hand mesh triangle order. Both draws whichever side faces the eye. Next start."); r.dev = true; }
+}
+
+}  // namespace vmenu
