@@ -361,6 +361,10 @@ private:
         nums("handsp_hold_thumb_swing", hs.hold_thumb_swing, 2);
         hs.thumb_src = (int)num("handsp_thumb_src", (float)hs.thumb_src);
         hs.winding = (int)num("handsp_winding", (float)hs.winding);
+        hs.skin = (int)num("handsp_skin", (float)hs.skin);
+        hs.skin_seg = (int)num("handsp_skin_seg", (float)hs.skin_seg);
+        nums("handsp_uv_glove", hs.uv_glove, 2);
+        nums("handsp_uv_skin", hs.uv_skin, 2);
         hs.thumb_bits_r = (uint16_t)num("handsp_thumb_bits_r", (float)hs.thumb_bits_r);
         hs.thumb_bits_l = (uint16_t)num("handsp_thumb_bits_l", (float)hs.thumb_bits_l);
         hs.point = num("touch_point", 1) != 0;
