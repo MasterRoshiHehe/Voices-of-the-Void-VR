@@ -166,6 +166,26 @@ inline Pixel uv_to_pixel(float u, float v, int w, int h) {
     return p;
 }
 
+// Gameplay UI (UEVR UI layer, not 2D mode): the quad shows UEVR's UI target (tw x th); Slate draws the game's
+// client (cw x ch) into it. top_left = true: drawn 1:1 into the target's top-left (2560x1440 target, 1920x1080
+// client: the UI fills the top-left 75 %, log 2026-11-29 18:05 "ui target 2560x1440, game client 1920x1080");
+// false: stretched over the whole target. inside = false when the hit is outside the drawn part.
+struct UiPixel { long x = 0, y = 0; bool inside = false; };
+inline UiPixel uv_to_ui_client(float u, float v, int tw, int th, int cw, int ch, bool top_left) {
+    UiPixel r;
+    if (cw <= 0 || ch <= 0) return r;
+    if (!top_left || tw <= 0 || th <= 0) {
+        auto p = uv_to_pixel(u, v, cw, ch);
+        r.x = p.x; r.y = p.y; r.inside = u >= 0 && u <= 1 && v >= 0 && v <= 1;
+        return r;
+    }
+    const double x = (double)u * tw, y = (double)v * th;
+    r.inside = x >= 0 && y >= 0 && x < cw && y < ch;
+    r.x = std::lround(std::fmin(cw - 1.0, std::fmax(0.0, x)));
+    r.y = std::lround(std::fmin(ch - 1.0, std::fmax(0.0, y)));
+    return r;
+}
+
 // Screen pixel to SendInput absolute coordinate (0..65535 across the virtual desktop).
 inline long abs_coord(long p, long origin, long size) {
     if (size < 2) size = 2;

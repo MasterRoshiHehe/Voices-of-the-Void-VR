@@ -128,6 +128,10 @@ struct Settings {
     bool follow_yaw = false;      // ptr_screen_follow_yaw=1: screen model follows head yaw (old model); 0 = pinned at activation
     float off_x = 0, off_y = 0;   // ptr_offset_x/y: UV trim (fraction of the screen), fallback only
     float scale = 1;              // ptr_scale: UV scale about the centre, fallback only
+    bool ui_screens = true;       // ptr_ui_screens: also active on gameplay cursor screens (inventory) on UEVR's UI layer
+    bool ui_top_left = true;      // ptr_ui_top_left: game client drawn 1:1 into the UI target's top-left (0 = stretched)
+    std::string ui_classes =      // ptr_ui_classes: comma list of widget class paths
+        "/Game/umg/test/ui_FreeLayoutInventory.ui_FreeLayoutInventory_C,/Game/umg/interfaces/ui_playerInventory.ui_playerInventory_C";
     float smooth = 0.35f;         // ptr_smooth: low-pass factor per tick (1 = no smoothing)
     int deadzone_px = 1;          // ptr_deadzone_px: don't move the cursor for smaller changes
     double mouse_pause_ms = 500;  // ptr_mouse_pause_ms: pause after the real mouse moved
@@ -155,15 +159,19 @@ public:
         std::string why;
         bool twod = false;
         try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+        if (!twod && s_.ui_screens && t - ui_check_t_ > 250) { ui_check_t_ = t; ui_screen_ = find_ui_screen(); }
+        if (twod) ui_screen_.clear();
         if (!s_.enabled) why = "disabled";
-        else if (!twod) why = "not in 2D screen mode";
+        else if (!twod && ui_screen_.empty()) why = "not in 2D screen mode or a cursor UI screen";
         else if (!API::VR::is_hmd_active()) why = "hmd inactive";
         else if (!game_hwnd()) why = "game not focused";
         const bool active = why.empty();
         if (active != g_active.load()) {
             if (!active) release_all();
             g_active = active;
-            log(active ? "active (2D screen, %s hand)" : "inactive: %s", active ? (s_.left_handed ? "left" : "right") : why.c_str());
+            if (active) log("active (%s, %s hand)", twod ? "2D screen" : ("UI layer: " + ui_screen_).c_str(), s_.left_handed ? "left" : "right");
+            else log("inactive: %s", why.c_str());
+            ui_mode_ = active && !twod;
             if (active) {
                 auto hp = API::VR::get_pose(API::VR::get_hmd_index());
                 pin_head_ = {hp.position.x, hp.position.y, hp.position.z};
@@ -181,6 +189,7 @@ public:
             }
         }
         if (!active) { dot_visible_ = false; return; }
+        if (active && twod == ui_mode_.load()) { ui_mode_ = !twod; smoother_.reset(); log("mode now %s", twod ? "2D screen" : "UI layer"); }
 
         // Ray from the aiming hand onto the screen model.
         auto hp = API::VR::get_pose(API::VR::get_hmd_index());
@@ -211,14 +220,27 @@ public:
         RECT rc{};
         GetClientRect(hwnd, &rc);
         const int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
+        // UI layer: only the part of the UI target the game's client is drawn into counts as "on screen".
+        votv::UiPixel upx;
+        RECT prc{};
+        if (hit && hit->on_screen && cw > 0 && ch > 0) {
+            DpiScope dpi;
+            GetClientRect(hwnd, &prc);
+            if (!twod) {
+                upx = votv::uv_to_ui_client(hit->u, hit->v, (int)ui_log_w_.load(), (int)ui_log_h_.load(), prc.right - prc.left, prc.bottom - prc.top, s_.ui_top_left);
+                hit->on_screen = upx.inside;
+            }
+        }
         if (hit && hit->on_screen && cw > 0 && ch > 0) {
             smoother_.alpha = s_.smooth;
             smoother_.update(hit->u, hit->v);
             dot_u_ = smoother_.u; dot_v_ = smoother_.v; dot_visible_ = true;
             DpiScope dpi;
-            RECT prc{};
-            GetClientRect(hwnd, &prc);
             auto px = votv::uv_to_pixel(smoother_.u, smoother_.v, prc.right - prc.left, prc.bottom - prc.top);
+            if (!twod) {
+                auto s = votv::uv_to_ui_client(smoother_.u, smoother_.v, (int)ui_log_w_.load(), (int)ui_log_h_.load(), prc.right - prc.left, prc.bottom - prc.top, s_.ui_top_left);
+                px.x = s.x; px.y = s.y;
+            }
             POINT pt{px.x, px.y};
             last_client_ = pt;
             ClientToScreen(hwnd, &pt);
@@ -238,9 +260,10 @@ public:
             if (s_.trace_hits && t - hit_log_t_ > 1000) {
                 hit_log_t_ = t;
                 auto gp = API::VR::get_grip_pose(idx);
-                log("hit u %.3f v %.3f -> client %ld,%ld of %ldx%ld (dpi-aware), screen %.2f x %.3f m at %.2f m (%s), ray %.2f m, aim-grip (%.3f %.3f %.3f) m",
-                    hit->u, hit->v, last_client_.x, last_client_.y, prc.right - prc.left, prc.bottom - prc.top, screen->width, screen->height,
-                    -screen->center.z, s_.uevr_screen ? "uevr" : "model", hit->t,
+                log("hit u %.3f v %.3f -> client %ld,%ld of %ldx%ld (dpi-aware; ui target %ux%u), screen %.2f x %.3f m at %.2f m (%s), %s, ray %.2f m, aim-grip (%.3f %.3f %.3f) m",
+                    hit->u, hit->v, last_client_.x, last_client_.y, prc.right - prc.left, prc.bottom - prc.top, ui_log_w_.load(), ui_log_h_.load(),
+                    screen->width, screen->height, -screen->center.z, s_.uevr_screen ? "uevr" : "model",
+                    twod ? "2D screen" : ("UI layer " + ui_screen_).c_str(), hit->t,
                     ap.position.x - gp.position.x, ap.position.y - gp.position.y, ap.position.z - gp.position.z);
             }
         } else {
@@ -270,6 +293,19 @@ public:
             UINT sent = send_mouse(MOUSEEVENTF_LEFTUP); button_down_ = false;
             log("click up: %s", click_context(sent).c_str());
         }
+
+        // A (X when left-handed) = right button: the inventory uses RMB (ui_FreeLayoutInventory OnMouseButtonDown
+        // dragRMB, clickOn/clickOff). votv_controls masks A while the pointer is active.
+        if (rclick_action_ == 0) rclick_action_ = API::VR::get_action_handle(s_.left_handed ? "/actions/default/in/AButtonLeft" : "/actions/default/in/AButtonRight");
+        const bool a = rclick_action_ != 0 && API::VR::is_action_active(rclick_action_, src);
+        if (a && !a_down_ && dot_visible_ && s_.click) {
+            UINT sent = send_mouse(MOUSEEVENTF_RIGHTDOWN); rbutton_down_ = true;
+            log("right click down at client %ld,%ld: %s", last_client_.x, last_client_.y, click_context(sent).c_str());
+        } else if (!a && rbutton_down_) {
+            send_mouse(MOUSEEVENTF_RIGHTUP); rbutton_down_ = false;
+            log("right click up");
+        }
+        a_down_ = a;
 
         // Stick up/down = wheel, repeating while held.
         auto axis = API::VR::get_joystick_axis(src);
@@ -341,7 +377,7 @@ public:
         auto r = API::get()->param()->renderer;
         if (r == nullptr || r->renderer_type != UEVR_RENDERER_D3D11) return;
         if (s_.dot_ui) draw_into_uevr_rt(API::StereoHook::get_ui_render_target(), ui_rt_, "UI");
-        if (s_.dot_scene) draw_into_uevr_rt(API::StereoHook::get_scene_render_target(), scene_rt_, "scene");
+        if (s_.dot_scene && !ui_mode_) draw_into_uevr_rt(API::StereoHook::get_scene_render_target(), scene_rt_, "scene");
     }
 
     // HUD-shift evidence (2026-11-29): UEVR's UI target size vs the game window, logged whenever either changes,
@@ -359,7 +395,7 @@ public:
         log("ui target %ux%u, game client %ldx%ld%s", d.Width, d.Height, rc.right, rc.bottom,
             (rc.right > 0 && ((UINT)rc.right != d.Width || (UINT)rc.bottom != d.Height)) ? " (MISMATCH: UI drawn into the top-left part)" : "");
     }
-    UINT ui_log_w_ = 0, ui_log_h_ = 0;
+    std::atomic<UINT> ui_log_w_{0}, ui_log_h_{0};
     LONG ui_log_cw_ = 0, ui_log_ch_ = 0;
 
     struct RtCache { void* tex = nullptr; ID3D11RenderTargetView* rtv = nullptr; bool logged = false; bool failed = false; };
@@ -374,7 +410,15 @@ public:
             ID3D11Device* dev = nullptr;
             tex->GetDevice(&dev);
             if (dev) {
-                if (FAILED(dev->CreateRenderTargetView(tex, nullptr, &c.rtv))) { c.rtv = nullptr; c.failed = true; }
+                // UEVR's targets are typeless (log: fmt 90 = B8G8R8A8_TYPELESS, "rtv FAILED"): give the view a typed format.
+                D3D11_TEXTURE2D_DESC td{};
+                tex->GetDesc(&td);
+                D3D11_RENDER_TARGET_VIEW_DESC rd{};
+                rd.ViewDimension = td.SampleDesc.Count > 1 ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
+                rd.Format = td.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS ? DXGI_FORMAT_B8G8R8A8_UNORM
+                          : td.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM
+                          : td.Format == DXGI_FORMAT_R10G10B10A2_TYPELESS ? DXGI_FORMAT_R10G10B10A2_UNORM : td.Format;
+                if (FAILED(dev->CreateRenderTargetView(tex, &rd, &c.rtv))) { c.rtv = nullptr; c.failed = true; }
                 dev->Release();
             }
             D3D11_TEXTURE2D_DESC d{};
@@ -427,9 +471,38 @@ private:
 
     void release_all() {
         if (button_down_) { send_mouse(MOUSEEVENTF_LEFTUP); button_down_ = false; log("release: button up"); }
+        if (rbutton_down_) { send_mouse(MOUSEEVENTF_RIGHTUP); rbutton_down_ = false; log("release: right button up"); }
         trigger_.down = false;
         dot_visible_ = false;
         last_pt_ = {-100000, -100000};
+    }
+
+    // Gameplay cursor screens (UEVR UI layer). ui_FreeLayoutInventory_C (player and container inventory) begin():
+    // SetVisibility(Visible) + PlayerController.bShowMouseCursor = true + SetInputMode_UIOnlyEx; end(): Collapsed,
+    // false, GameOnly. Active only when the cursor is shown AND one listed widget is Visible / (Self)HitTestInvisible,
+    // so normal play (mouse drives the camera) never gets cursor moves. Returns the class short name or "".
+    std::string find_ui_screen() {
+        try {
+            auto* pc = API::get()->get_player_controller(0);
+            if (pc == nullptr || !pc->get_bool_property(L"bShowMouseCursor")) return "";
+            std::wstringstream ss(std::wstring(s_.ui_classes.begin(), s_.ui_classes.end()));
+            std::wstring path;
+            while (std::getline(ss, path, L',')) {
+                if (path.empty()) continue;
+                auto* cls = API::get()->find_uobject<API::UClass>(L"WidgetBlueprintGeneratedClass " + path);
+                if (cls == nullptr) continue;
+                for (auto* w : cls->get_objects_matching(false)) {
+                    if (w == nullptr || w->get_full_name().find(L"Default__") != std::wstring::npos) continue;
+                    auto* vis = w->get_property_data<uint8_t>(L"Visibility");
+                    if (vis != nullptr && (*vis == 0 || *vis == 3 || *vis == 4)) {
+                        auto dot = path.rfind(L'.');
+                        auto shortname = path.substr(dot == std::wstring::npos ? 0 : dot + 1);
+                        return std::string(shortname.begin(), shortname.end());
+                    }
+                }
+            }
+        } catch (...) {}
+        return "";
     }
 
     // UEVR's UI quad parameters, re-read every second (changes in UEVR's menu apply live).
@@ -538,6 +611,10 @@ private:
         f("ptr_offset_x", n.off_x);
         f("ptr_offset_y", n.off_y);
         f("ptr_scale", n.scale);
+        b("ptr_ui_screens", n.ui_screens);
+        b("ptr_ui_top_left", n.ui_top_left);
+        if (auto it = kv.find("ptr_ui_classes"); it != kv.end() && !it->second.empty()) n.ui_classes = it->second;
+        rclick_action_ = 0;  // re-resolve for the hand in use
         if (n.calibrate) n.uevr_screen = false;  // calibration fits (and then uses) the ptr_screen_* model
         f("ptr_smooth", n.smooth);
         i("ptr_deadzone_px", n.deadzone_px);
@@ -574,7 +651,11 @@ private:
     double settings_t_ = 0, hit_log_t_ = 0, wheel_t_ = 0;
     UEVR_ActionHandle trigger_action_{};
     votv::Hysteresis trigger_;
-    bool button_down_ = false;
+    bool button_down_ = false, rbutton_down_ = false, a_down_ = false;
+    UEVR_ActionHandle rclick_action_{};
+    std::string ui_screen_;
+    double ui_check_t_ = 0;
+    std::atomic<bool> ui_mode_{false};
     POINT last_pt_{-100000, -100000};
     POINT last_client_{0, 0};
     votv::Vec3 pin_head_{};

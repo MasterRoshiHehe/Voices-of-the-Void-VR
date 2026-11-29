@@ -353,13 +353,14 @@ local function remove_dot()
 end
 
 -- The visible menu-type widget to host the dot: ui_menu_C in the main menu, ui_disclaimer_C on the warning screen.
+-- Gameplay: ui_FreeLayoutInventory_C (player/container inventory) while visible: the OS cursor isn't in UEVR's UI layer.
 local function find_host()
     local ucls = try(function() return api:find_uobject("Class /Script/UMG.UserWidget") end, nil)
     if ucls == nil then return nil end
     local best = nil
     for _, w in ipairs(try(function() return UEVR_UObjectHook.get_objects_by_class(ucls, false) end, {}) or {}) do
         local n = name_of(w)
-        if (n:find("ui_menu_C", 1, true) or n:find("ui_disclaimer_C", 1, true))
+        if (n:find("ui_menu_C", 1, true) or n:find("ui_disclaimer_C", 1, true) or n:find("ui_FreeLayoutInventory_C", 1, true))
             and try(function() return w:IsInViewport() end, false) == true
             and try(function() return w:IsVisible() end, false) == true then
             best = w
@@ -624,7 +625,7 @@ local function tick()
         twod_applied = want2d
         if want2d then pin_apply() else pin_restore() end
     end
-    check_dot_host(want2d)
+    check_dot_host(want2d or not menu_now)  -- gameplay: find_host only returns a visible inventory (pointer on the UI layer)
     do
         local engine = try(function() return api:get_engine() end, nil)
         local world = try(function() return engine.GameViewport.World end, nil)
