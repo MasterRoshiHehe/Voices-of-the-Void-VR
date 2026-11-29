@@ -79,6 +79,19 @@ int main() {
         check(foh && near(foh->u, 0.5f) && near(foh->v, 0.5f), "fixed quad: forward ray from the standing origin hits centre");
         auto fr = place_screen_fixed(ScreenModel{}, {}, yaw_quat(90));
         check(near(fr.center.x, -2.f) && near(fr.normal.x, 1.f), "fixed quad: rotation offset turns it");
+        // Gameplay UI mapping: 2560x1440 UI target, 1920x1080 client (top-left 1:1).
+        auto g = uv_to_ui_client(0.375f, 0.375f, 2560, 1440, 1920, 1080, true);
+        check(g.inside && g.x == 960 && g.y == 540, "ui mismatch: uv 0.375 -> client centre 960,540");
+        g = uv_to_ui_client(0.5f, 0.5f, 2560, 1440, 1920, 1080, true);
+        check(g.inside && g.x == 1280 && g.y == 720, "ui mismatch: quad centre -> client 1280,720");
+        g = uv_to_ui_client(0.9f, 0.5f, 2560, 1440, 1920, 1080, true);
+        check(!g.inside && g.x == 1919, "ui mismatch: right of the drawn part -> outside, clamped");
+        g = uv_to_ui_client(0.5f, 0.5f, 2560, 1440, 2560, 1440, true);
+        check(g.inside && g.x == 1280 && g.y == 720, "ui matched sizes: centre -> centre");
+        g = uv_to_ui_client(1.f, 1.f, 2560, 1440, 2560, 1440, true);
+        check(!g.inside, "ui matched sizes: far corner is just outside (x == cw)");
+        g = uv_to_ui_client(0.5f, 0.5f, 2560, 1440, 1920, 1080, false);
+        check(g.inside && g.x == 960 && g.y == 540, "ui stretched: centre -> client centre");
         float tu = 0.6f, tv = 0.4f;
         trim_uv(tu, tv, 0, 0, 1);
         check(near(tu, 0.6f) && near(tv, 0.4f), "trim 0/0/1 is identity");

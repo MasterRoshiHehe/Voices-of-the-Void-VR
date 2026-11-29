@@ -80,6 +80,15 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-29 Claude (inventory-pointer thread): menu laser also drives the inventory on UEVR's UI layer (not run in game)
+
+- Classes checked: `umg/test/ui_FreeLayoutInventory` (player and container inventory: `begin()` SetVisibility(Visible) + `bShowMouseCursor = true` + `SetInputMode_UIOnlyEx`; `end()` Collapsed + false + GameOnly; input via its own `OnMouseButtonDown/Up` (LMB `clickOn`/`clickOff`, custom drag with `beginDrag`/`endDrag`/`dropDragged` from mouse moves while held, not UMG drag-drop), `OnMouseButtonDoubleClick` (`doubleClickAction`), RMB (`dragRMB`), `OnMouseWheel` (`scroll`), `OnKeyDown` (inventory key / Escape close, Alt = merge)), `umg/interfaces/ui_playerInventory` (older, button clicks), `uicomp_playerInvSlot`, `uicomp_playerInvContainerSlot`, `umg/test/inventoryComponent`.
+- Activation (votv_pointer.dll): 2D screen as before, OR (every 250 ms) `PlayerController.bShowMouseCursor` true AND an instance of a `ptr_ui_classes` widget (default ui_FreeLayoutInventory_C, ui_playerInventory_C) with Visibility Visible/HitTestInvisible. Otherwise off, so normal play never gets cursor moves. Logs `active (UI layer: ui_FreeLayoutInventory_C, right hand)`. Gating with votv_controls is the existing `votv_pointer_active()` (masks right trigger, stick, A); no controls-plugin change.
+- Input while active: trigger = LMB (held = drag, the cursor keeps moving), A (X left-handed) = RMB (new), stick = wheel.
+- Geometry/mapping: UEVR's fixed UI quad at the live standing origin (UI_FollowView false in gameplay). UV -> UI target pixel (target size from the UI render target, logged) -> client pixel 1:1 from the top-left (`ptr_ui_top_left=1`, default; 0 = stretched); hits outside the drawn 1920x1080 part count as off screen. Per-second log adds UI target size and "UI layer <class>". pointer_test ALL PASS (6 new mapping cases, with and without the mismatch), mapper_test VERDICT PASS.
+- Cursor visibility: the OS cursor isn't in UEVR's UI layer, so (a) the red D3D dot into UEVR's UI target now gets a typed RTV (the target is B8G8R8A8_TYPELESS, fmt 90; every earlier run logged `rtv FAILED`), scene-target dot skipped on the UI layer; (b) votv_menu_camera.lua's green UMG dot also attaches to a visible ui_FreeLayoutInventory_C in gameplay.
+- Live keys (scripts\votv_pointer.txt): `ptr_ui_screens` (1), `ptr_ui_top_left` (1), `ptr_ui_classes`.
+
 ### 2026-11-29 Claude (typing-hands thread): VR hands type on the in-game keyboard while the controllers lie still (not run in game)
 
 - User 18:40: put the controllers down at a computer, VR hands go over the in-game keyboard and press the keys typed on the real keyboard.
