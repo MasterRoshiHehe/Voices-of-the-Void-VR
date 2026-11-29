@@ -379,6 +379,13 @@ public:
             face_log_ = key;
         }
         if (!menu_.is_open()) {
+            if (t - menu_prep_t_ > 2000) {   // panel parts made early (hidden): UEVR must have moved the head/beam before an open
+                menu_prep_t_ = t;
+                bool twod = false;
+                try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+                auto* pawn = API::get()->get_local_pawn(0);
+                if (pawn && !twod && !panel_.ready() && !panel_.ensure(pawn, mapper_.s.left_handed ? 0 : 1) && panel_.last_error != prep_err_) { prep_err_ = panel_.last_error; event("menu: panel not made: " + prep_err_); }
+            }
             const bool grip = (p.buttons & votv::PAD_LSHOULDER) != 0;
             if (b && !b_was_ && grip) { b_used_ = true; menu_open(t); }
             if (!b) b_used_ = false;
@@ -449,7 +456,7 @@ public:
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
         menu_place();
-        event("menu: " + panel_.last_place + " (yaw from " + yaw_src_ + ", eyes " + std::to_string((int)(eye_sep_ * 10)) + " mm apart, view yaw " + std::to_string((int)eye_yaw_[0]) + ")");
+        event("menu: " + panel_.last_place + " (head from the " + yaw_src_ + ")");
         panel_.set_visible(true, menu_num("vrmenu_beam", 1) != 0);
         laser_log_t_ = 0;
         panel_.draw(menu_.draw(t));
@@ -545,28 +552,12 @@ public:
         out = {h.x, h.y, h.z}; return true;
     }
     bool head_pose(V3h& out, float& yaw) {
-        std::scoped_lock lk(head_mtx_);
-        if (now_ms() - head_t_ > 2000) return false;
-        out = {(eye_[0].x + eye_[1].x) / 2, (eye_[0].y + eye_[1].y) / 2, (eye_[0].z + eye_[1].z) / 2};
-        // Run 2026-11-29_18-46-21: the view rotation handed to this callback was yaw 0 every time (the panel always
-        // went to world +X, out of sight). The eye positions are right: their offset is the head's right axis, and
-        // forward (UE, Z up) = right x up = (ry, -rx). Which eye is which is checked against the pointing hand,
-        // which is in front of the head when you open the menu.
-        const float rx = eye_[1].x - eye_[0].x, ry = eye_[1].y - eye_[0].y;
-        eye_sep_ = std::sqrt(rx * rx + ry * ry);
-        if (eye_sep_ < 0.5f) { yaw = eye_yaw_[0]; yaw_src_ = "view rotation"; return true; }
-        float fx = ry, fy = -rx;
-        yaw_src_ = "eye positions";
-        handmesh::V3 hand;
-        if (panel_.beam_location(hand)) {
-            const float hx = hand.x - out.x, hy = hand.y - out.y;
-            if (hx * hx + hy * hy < 150.f * 150.f && fx * hx + fy * hy < 0) { fx = -fx; fy = -fy; yaw_src_ = "eye positions (eyes swapped)"; }
-        }
-        yaw = std::atan2(fy, fx) * 180.f / 3.14159265f;
+        handmesh::V3 l{};
+        if (!panel_.head(l, yaw, yaw_src_)) return false;
+        out = {l.x, l.y, l.z};
         return true;
     }
-    float eye_sep_{0};
-    const char* yaw_src_ = "";
+    std::string yaw_src_;
     static std::string stamp() { char b[32]; snprintf(b, sizeof b, "%s %s", __DATE__, __TIME__); return b; }
     static void write_file(const fs::path& p, const std::string& s) {
         fs::path tmp = p; tmp += ".tmp";
@@ -600,6 +591,14 @@ public:
             if (rn.empty() || ln.empty()) { idle_.force_off(t, l, r); return; }
             char b[256]; snprintf(b, sizeof b, "on %s %s %.2f %.2f %.2f %.2f", rn.c_str(), ln.c_str(), c0, r0, c1, r1);
             API::get()->dispatch_lua_event("votv_type", b);
+            {   // tracking-space poses (m, OpenXR axes: x right, y up, z back) for the view-relative placement
+                auto ph = API::VR::get_pose(API::VR::get_hmd_index());
+                const auto& q = ph.rotation;
+                const float fx = -2 * (q.x * q.z + q.w * q.y), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+                snprintf(b, sizeof b, "track %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f", ph.position.x, ph.position.y,
+                         ph.position.z, fx, fz, l.x, l.y, l.z, r.x, r.y, r.z);
+                API::get()->dispatch_lua_event("votv_type", b);
+            }
             hands_.typing = true;
             for (int vk = 0; vk < 256; ++vk) key_down_[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
             tip_sent_t_ = 0;
@@ -649,6 +648,8 @@ private:
     double laser_log_t_{0};
     double head_t_{-1e9}, menu_save_due_{0};
     bool menu_act_tried_{false};
+    double menu_prep_t_{0};
+    std::string prep_err_;
     UEVR_ActionHandle act_b_right_{}, act_a_right_{};
     int face_log_{0};
     bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};

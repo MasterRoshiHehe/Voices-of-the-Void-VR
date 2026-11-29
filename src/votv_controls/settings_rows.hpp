@@ -195,7 +195,13 @@ inline void build_rows(Menu& m) {
     num("typing", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
     tog("typing", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
     num("typing", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
-    tog("typing", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
+    link("typing", "Desks without a keyboard", "typing_view", "Where the hands go at desks with no separate keyboard, like the signal desk.");
+    page("typing_view", "Desks without a keyboard", "typing");
+    cm("typing_view", "Forward", "typing_view_fwd", 42, "How far in front of your headset the fingertips sit. More moves the hands away from you.").max = 80;
+    cm("typing_view", "Down", "typing_view_down", 36, "How far below your headset the fingertips sit. More moves the hands down.").max = 80;
+    num("typing_view", "Apart", "typing_view_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
+    num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
+    tog("typing_view", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

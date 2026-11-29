@@ -24,11 +24,13 @@
 -- typing_x / typing_y / typing_z (cm: towards the screen, outwards per hand, up), typing_pitch / typing_yaw /
 -- typing_roll (deg: fingers tipped down, turned inwards, back of the hand tilted outwards), typing_follow (share of
 -- the key distance a hand slides), typing_slide (1/s), typing_return_ms (ms after its last key a hand goes home),
--- typing_flip (1 = swap front and back if the keyboard is detected the wrong way round). Log lines: "[votv-typing]".
+-- typing_flip (1 = swap front and back if the keyboard is detected the wrong way round). Without a keyboard prop within
+-- typing_range of the view: typing_view_fwd / typing_view_down / typing_view_side (cm from the headset to each index
+-- fingertip), typing_key_cm (key pitch of the slide). Log lines: "[votv-typing]".
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-typing] " .. tostring(s)) end) end
 
-local cfg = { typing_on = 1, typing_range = 250, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
+local cfg = { typing_on = 1, typing_range = 90, typing_view_fwd = 42, typing_view_down = 36, typing_view_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
               typing_height = 0.6, typing_x = 0, typing_y = 0, typing_z = 0, typing_pitch = 12, typing_yaw = 8,
               typing_roll = 12, typing_follow = 1, typing_slide = 14, typing_return_ms = 600, typing_flip = 0 }
 local function parse_cfg(text)
@@ -50,6 +52,9 @@ local function on_type(data)
         st.want = true; st.names = { [1] = w[2], [0] = w[3] }
         st.home = { [0] = { tonumber(w[4]), tonumber(w[5]) }, [1] = { tonumber(w[6]), tonumber(w[7]) } }
         st.off = { [0] = { 0, 0 }, [1] = { 0, 0 } }; st.goal = { [0] = { 0, 0 }, [1] = { 0, 0 } }
+    elseif w[1] == "track" and #w >= 12 then
+        local n = {}; for i = 2, 12 do n[#n + 1] = tonumber(w[i]) end
+        st.track = n
     elseif w[1] == "off" then st.want = false
     elseif w[1] == "tip" and #w >= 5 then st.tip[tonumber(w[2])] = { tonumber(w[3]), tonumber(w[4]), tonumber(w[5]) }
     elseif w[1] == "key" and #w >= 5 then
@@ -97,20 +102,20 @@ local function hand_comp(pawn, side)
     return nil
 end
 
-local function find_keyboard(pawn)
+local function find_keyboard(pawn, view)
     local cls = find("BlueprintGeneratedClass /Game/objects/laptop.laptop_C")
     if cls == nil then return nil, "laptop class not loaded" end
     local list = nil
     pcall(function() list = UEVR_UObjectHook.get_objects_by_class(cls, false) end)
-    local p = V(pawn:K2_GetActorLocation())
+    local p = view
     local best, bd = nil, cfg.typing_range
     for _, o in ipairs(list or {}) do
         if UEVR_UObjectHook.exists(o) and not o:get_full_name():find("Default__") then
-            local ok, d = pcall(function() local q = V(o:K2_GetActorLocation()); local e = sub(q, p); return math.sqrt(dot(e, e)) end)
+            local ok, d = pcall(function() local q = V(o.pcpart_keyboard.ChildActor.StaticMesh:K2_GetComponentLocation()); local e = sub(q, p); return math.sqrt(dot(e, e)) end)
             if ok and d < bd then best, bd = o, d end
         end
     end
-    if best == nil then return nil, "no computer within " .. cfg.typing_range .. " cm (" .. #(list or {}) .. " laptops)" end
+    if best == nil then return nil, "no keyboard prop within " .. cfg.typing_range .. " cm of the view (" .. #(list or {}) .. " laptops)" end
     local comp = nil
     pcall(function() comp = best.pcpart_keyboard.ChildActor.StaticMesh end)
     if comp == nil then return nil, "computer has no keyboard prop" end
@@ -150,6 +155,35 @@ local function rotate(a, axis, deg)   -- Rodrigues
     return add(add(mul(a, c), mul(cross(axis, a), s)), mul(axis, dot(axis, a) * (1 - c)))
 end
 
+-- No keyboard prop near the view (the signal desk, analogDScreenTest_C, has its keys in the desk mesh): the hands go
+-- to a spot relative to the headset, from the user's marks 2026-11-29 18:58 (controllers held where the hands should
+-- be: grips ~34 cm ahead, ~35 cm below and ~13 cm either side of the headset). The tracking-to-world yaw comes from the
+-- two lying controllers (tracking positions from the "track" event vs their components' world positions).
+local function view_frame()
+    local t = st.track
+    if t == nil then return nil end
+    local function loc(x, y, z) return { -z * 100, x * 100, y * 100 } end   -- OpenXR (x right, y up, z back) -> fwd, right, up (cm)
+    local hp, hf, tl, tr = loc(t[1], t[2], t[3]), loc(t[4], 0, t[5]), loc(t[6], t[7], t[8]), loc(t[9], t[10], t[11])
+    local wl, wr = V(st.hands[0].frame:GetAttachParent():K2_GetComponentLocation()), V(st.hands[1].frame:GetAttachParent():K2_GetComponentLocation())
+    local td, wd = sub(tr, tl), sub(wr, wl)
+    local yaw
+    if td[1] * td[1] + td[2] * td[2] > 25 then yaw = math.atan(wd[2], wd[1]) - math.atan(td[2], td[1])
+    else yaw = math.rad(st.cam_yaw or 0) - math.atan(hf[2], hf[1]) end
+    local c, s = math.cos(yaw), math.sin(yaw)
+    local function rot(v) return { v[1] * c - v[2] * s, v[1] * s + v[2] * c, v[3] } end
+    local function world(v) return add(wl, rot(sub(v, tl))) end
+    local up = { 0, 0, 1 }
+    local back = rot(hf); back[3] = 0; back = norm(back)
+    local right = cross(up, back)
+    local head = world(hp)
+    local home = {}
+    for side = 0, 1 do
+        local m = side == 1 and 1 or -1
+        home[side] = add(add(add(head, mul(back, cfg.typing_view_fwd)), mul(right, m * cfg.typing_view_side)), mul(up, -cfg.typing_view_down))
+    end
+    return { view = true, back = back, right = right, up = up, home = home }
+end
+
 local function place(side, kb, hit)
     local h = st.hands[side]
     if h == nil then return end
@@ -164,8 +198,14 @@ local function place(side, kb, hit)
     local rot = kml:MakeRotFromXZ(uvec(fx[1], fx[2], fx[3]), uvec(fz[1], fz[2], fz[3]))
     local o = st.off[side]
     local hm = st.home[side]
-    local target = key_point(kb, hm[1] + o[1], hm[2] + o[2])
-    target = add(target, mul(kb.up, cfg.typing_height + cfg.typing_z))
+    local target
+    if kb.view then
+        target = add(add(kb.home[side], mul(kb.right, o[1] * cfg.typing_key_cm)), mul(kb.back, o[2] * cfg.typing_key_cm))
+        target = add(target, mul(kb.up, cfg.typing_z))
+    else
+        target = key_point(kb, hm[1] + o[1], hm[2] + o[2])
+        target = add(target, mul(kb.up, cfg.typing_height + cfg.typing_z))
+    end
     target = add(target, mul(kb.back, cfg.typing_x))
     target = add(target, mul(kb.right, m * cfg.typing_y))
     -- hand location so the index fingertip lands on the target
@@ -189,10 +229,20 @@ local function start(pawn)
         if f == nil then log("hand " .. side .. " has no frame; skipped"); return false end
         st.hands[side] = { mesh = c, frame = f, saved = f:GetRelativeTransform() }
     end
-    local kb, why = find_keyboard(pawn)
-    if kb == nil then log("no keyboard: " .. why); st.hands = {}; return false end
+    local view = V(pawn.Camera:K2_GetComponentLocation())
+    pcall(function() st.cam_yaw = pawn.Camera:K2_GetComponentRotation().Yaw end)
+    local kb, why = find_keyboard(pawn, view)
+    if kb == nil then
+        st.kb = nil
+        local ok, f = pcall(view_frame)
+        if ok and f ~= nil then
+            log("typing on: " .. why .. "; hands placed relative to the headset (typing_view_fwd/down/side)")
+            return true
+        end
+        log("no keyboard (" .. why .. ") and no headset pose: " .. tostring(f)); st.hands = {}; return false
+    end
     st.kb = kb
-    local ok, f = pcall(keyboard_frame, kb, V(pawn.Camera:K2_GetComponentLocation()))
+    local ok, f = pcall(keyboard_frame, kb, view)
     if ok then
         log(string.format("typing on: %s, keyboard %s %.1f x %.1f x %.1f cm, key area %.1f x %.1f cm (key %.2f x %.2f cm)",
             why, kb.StaticMesh:get_fname():to_string(), f.L, f.Dfull, f.H, f.W, f.D, f.W / cfg.typing_cols, f.D / cfg.typing_rows))
@@ -222,10 +272,11 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
         if st.on and (not st.want or cfg.typing_on == 0) then st.on = false; stop(); return end
         if not st.on then return end
-        if st.kb == nil or not UEVR_UObjectHook.exists(st.kb) or not UEVR_UObjectHook.exists(st.hands[0].frame) or not UEVR_UObjectHook.exists(st.hands[1].frame) then
+        if (st.kb ~= nil and not UEVR_UObjectHook.exists(st.kb)) or not UEVR_UObjectHook.exists(st.hands[0].frame) or not UEVR_UObjectHook.exists(st.hands[1].frame) then
             st.on = false; st.want = false; stop(); return
         end
-        local kb = keyboard_frame(st.kb, V(pawn.Camera:K2_GetComponentLocation()))
+        local kb = st.kb ~= nil and keyboard_frame(st.kb, V(pawn.Camera:K2_GetComponentLocation())) or view_frame()
+        if kb == nil then return end
         local hit = struct("ScriptStruct /Script/Engine.HitResult")
         local k = math.min(1, delta * cfg.typing_slide)
         for side = 0, 1 do
