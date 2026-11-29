@@ -185,7 +185,7 @@ int main() {
             CHECK(near_eq(dot(cross(g.rel.x, g.rel.y), g.rel.z), 1));                 // a proper rotation
             CHECK(near_eq(std::fabs(dot(mv(g.rel, {1, 0, 0}), bar_axis(mir))), 1));   // bar (prop X) along the grip
             const V body = mv(g.rel, {0, 0, -1});                                      // body below the bar
-            CHECK(body.x > 0.9f && near_eq(dot(body, bar_axis(mir)), 0));             // hangs along the fingers
+            CHECK(near_eq(body.z, -1));                                                // upright under a palm-down hand
         }
         // deeper than wide: the bar follows the longer horizontal side (Y)
         const HandleGrip g2 = handle_grip({-5, -20, -10}, {5, 20, 10}, {2, 1, 1}, 2, 1, M{});
