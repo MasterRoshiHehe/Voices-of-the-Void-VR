@@ -145,8 +145,8 @@ public:
         if (!touch_on_) return;
         if (t - lock_scan_t_ > 2000) {
             lock_scan_t_ = t;
-            static API::UClass* cls = nullptr;
-            if (cls == nullptr) cls = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/passwordLock.passwordLock_C");
+            if (lock_cls_ == nullptr) lock_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/passwordLock.passwordLock_C");
+            auto* cls = lock_cls_;
             locks_.clear();
             if (cls != nullptr) for (auto* o : cls->get_objects_matching(false)) locks_.push_back(o);
             if (locks_.size() != locks_logged_) { locks_logged_ = locks_.size(); event("touch: keypads in level " + std::to_string(locks_.size())); }
@@ -170,6 +170,21 @@ public:
         if (!out.empty()) API::get()->dispatch_lua_event("votv_tip", out.c_str());
     }
 
+    // The game's look target (mainPlayer_C.lookAtActor, set by LookAtFunction from the aim ray) is a keypad.
+    bool looking_at_keypad() {
+        if (lock_cls_ == nullptr) return false;
+        auto* pawn = API::get()->get_local_pawn(0);
+        if (pawn == nullptr) return false;
+        for (auto* name : {L"lookAtActor", L"LookAtActor"}) {
+            auto* pp = pawn->get_property_data<API::UObject*>(name);
+            if (pp == nullptr) continue;
+            API::UObject* a = *pp;
+            return a != nullptr && API::UObjectHook::exists(a) && a->is_a(lock_cls_);
+        }
+        if (!lookat_missing_logged_) { lookat_missing_logged_ = true; event("touch: mainPlayer lookAtActor property not found"); }
+        return false;
+    }
+
     // Grip = E (right) / layer (left). A grip press that starts with that hand's fingertip near a keypad is the
     // pointing pose for pressing keys with the finger, so it is kept from the mapper until released (otherwise E
     // would also press the key under the look ray). touch_block_use=0 turns this off.
@@ -179,8 +194,12 @@ public:
             const int hand = side;   // pad bits here are physical (the mapper swaps for left-handed itself)
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !grip_was_[side]) {
-                grip_masked_[side] = touch_on_ && touch_block_use_ && tip_near_[hand];
-                if (grip_masked_[side]) event(std::string("touch: ") + (hand ? "right" : "left") + " grip kept from the game (fingertip at a keypad)");
+                const bool near = tip_near_[hand];
+                // user 17:30: keys must only be pressed by the finger, not by aiming at them and pressing grip (E)
+                const bool use_grip = side == (mapper_.s.left_handed ? 0 : 1);   // the grip that sends E
+                const bool aimed = !near && use_grip && touch_block_aim_ && looking_at_keypad();
+                grip_masked_[side] = touch_on_ && touch_block_use_ && (near || aimed);
+                if (grip_masked_[side]) event(std::string("touch: ") + (hand ? "right" : "left") + " grip kept from the game (" + (near ? "fingertip at a keypad" : "aimed at a keypad") + ")");
             }
             if (!down) grip_masked_[side] = false;
             grip_was_[side] = down;
@@ -259,7 +278,8 @@ private:
     int turn_method_{0};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
-    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true};
+    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true}, touch_block_aim_{true}, lookat_missing_logged_{false};
+    API::UClass* lock_cls_{nullptr};
     float touch_block_cm_{30};
     bool tip_near_[2]{}, grip_was_[2]{}, grip_masked_[2]{}, tip_fail_logged_[2]{};
     std::vector<API::UObject*> locks_;
@@ -375,6 +395,7 @@ private:
         hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
         touch_on_ = num("touch_on", 1) != 0;
         touch_block_use_ = num("touch_block_use", 1) != 0;
+        touch_block_aim_ = num("touch_block_aim", 1) != 0;
         touch_block_cm_ = num("touch_block_cm", touch_block_cm_);
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
         turn_speed_ = num("ctl_turn_speed", turn_speed_);
