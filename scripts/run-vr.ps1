@@ -233,10 +233,6 @@ try {
         New-Item -ItemType Directory -Force (Split-Path $ctlDst) | Out-Null
         Copy-Item $ctlDll $ctlDst -Force
         Write-RunLog "controls plugin installed: votv_controls.dll sha256 $((Get-FileHash $ctlDll -Algorithm SHA256).Hash.Substring(0,12))"
-        # Finger poses read from the game's own Kerfur animations (tools/animread, CUE4Parse); game-derived, so generated here, never committed.
-        $poses = Join-Path $profileDir 'votv_game_hand_poses.txt'; $animread = Join-Path $repo 'tools\animread\bin\Release\net10.0\animread.dll'
-        if (-not (Test-Path $poses) -and (Test-Path $animread)) { & dotnet $animread (Join-Path $gameDir 'VotV\Content\Paks') $poses | Out-Null }
-        Write-RunLog "game finger poses: $(if (Test-Path $poses) { 'present' } else { 'MISSING (fingers use the old bend)' })"
     } else { Write-RunLog "controls plugin: not installed ($(if (-not $Controls) { 'no -Controls' } else { 'not built' }))" }
     # Marks plugin (mark thread): screenshot + state JSON on a button, into <repo>\marks\. This run only.
     . (Join-Path $scriptDir 'marks.ps1')

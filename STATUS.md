@@ -543,3 +543,7 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - run-vr.ps1 writes votv_game_hand_poses.txt into the UEVR profile (game-derived, not in repo); plugin forwards it as votv_game_poses; votv_hands.lua slerps open->fist per joint by the preset curl. Old axis/angle bend stays as fallback when the file is missing.
 - Bug fixed: finger rest pose was re-captured from the curled pose after hand offset changes (curls stacked); now captured after ResetBoneTransformByName.
 - Checks: Lua syntax ok (lupa), quat->rotator matches UE convention, plugin tests PASS. Not yet seen in headset.
+
+### 2026-11-29 hands: finger curl reverted (hands revert thread)
+- User 2026-11-29: rest pose looked wrong, trigger bent two fingers. All finger curl/pose logic since 1c36658 reverted: votv_hands.lua, votv_controls.cpp/CMakeLists back to 1c36658 (build stamp kept); removed xr_hands.hpp (OpenXR hand tracking), hand presets, debug panel, Hand-Tuner, animread, game-pose generation in run-vr.ps1, hands_* finger keys. Kept: Kerfur Omega hand mesh, hand placement/rotation, flashlight, marks.
+- Hands now stay in the mesh's reference pose. Finger poses to come back via the Blender add-on (tools/blender-hand-poses, feature/blender-hand-poses).
