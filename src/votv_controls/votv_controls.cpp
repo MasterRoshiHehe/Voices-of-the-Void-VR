@@ -109,6 +109,7 @@ public:
         const double t = now_ms();
         if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
+        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); }
         if (t - uevr_check_t_ > 1000) { uevr_check_t_ = t; enforce_uevr_values(); }
         if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str()); }
 
@@ -577,6 +578,9 @@ private:
     size_t locks_logged_{(size_t)-1};
     double lock_scan_t_{-1e9};
     int aim_method_{-1};
+    int computer_aim_{0};
+    bool computer_view_{false};
+    double computer_check_t_{0};
     std::string blocked_{"start"};
     fs::file_time_type settings_mtime_{};
     float mouse_acc_x_{0}, mouse_acc_y_{0};
@@ -709,6 +713,7 @@ private:
         int aim = (int)num("ctl_aim_method", 1);   // UEVR enum: 0 game, 1 head, 2 right controller, 3 left; hand ray: votv_hand_aim.lua
         if (s.left_handed && aim == 2) aim = 3;
         if (aim >= 0 && aim <= 5) aim_method_ = aim;
+        computer_aim_ = (int)num("ctl_computer_aim", 0);  // UEVR aim while the game holds the view on a computer; -1 = no change
         // Applied (and re-applied) by enforce_uevr_values: UEVR loads the profile config *after* plugins
         // initialise, which overwrote these on the 01:40 run (aim stayed 0, snap turn off).
         uevr_check_t_ = 0;
@@ -720,6 +725,26 @@ private:
 
     // UEVR mod values this plugin owns. Checked every second; re-set and logged when they differ (profile
     // config load, UEVR menu). The settings file is the source of truth.
+    // Computer / screen view (mainPlayer_C tick: activeInterface valid && isLookAt -> makeLookAt, which every tick
+    // RInterpTo's the control rotation toward the screen; mainPlayer.txt 132AB/6372). UEVR's head aim also writes
+    // the control rotation every frame, so the two fight (user 2026-11-29: head yaw mirrored at a computer).
+    // While it holds, enforce_uevr_values uses ctl_computer_aim (default 0 = game aim: the game owns the rotation,
+    // the HMD only adds the view offset). Swallows all errors: a missing property means "not in the view".
+    void check_computer_view() {
+        bool now = false;
+        try {
+            if (auto* pawn = API::get()->get_local_pawn(0)) {
+                auto* ai = pawn->get_property_data<API::UObject*>(L"activeInterface");
+                now = ai != nullptr && *ai != nullptr && API::UObjectHook::exists(*ai) && pawn->get_bool_property(L"isLookAt");
+            }
+        } catch (...) { now = false; }
+        if (now == computer_view_) return;
+        computer_view_ = now;
+        uevr_check_t_ = 0;  // apply the aim change on this tick
+        event(std::string("computer view ") + (now ? "on (activeInterface + isLookAt)" : "off") + ", aim " +
+              std::to_string(now && computer_aim_ >= 0 ? computer_aim_ : aim_method_));
+    }
+
     void enforce_uevr_values() {
         // Flat 2D main menu: votv_menu_camera.lua pins the screen (forces aim 0, snap off) and restores the
         // saved values when the menu is left, so don't fight it here (menu-laser thread, 2026-11-27).
@@ -727,13 +752,14 @@ private:
         try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
         if (twod) return;
         if (!uevr_applied_) { uevr_applied_ = true; apply_uevr_keys(""); }
-        const std::string want_aim = std::to_string(aim_method_);
+        const int aim = (computer_view_ && computer_aim_ >= 0 && computer_aim_ <= 5) ? computer_aim_ : aim_method_;
+        const std::string want_aim = std::to_string(aim);
         const bool want_snap = snap_turn_ && !layer_on_;
         const std::string aim_now = API::VR::get_mod_value<std::string>("VR_AimMethod");
         const bool snap_now = API::VR::get_mod_value<bool>("VR_SnapTurn");
-        if (aim_now != want_aim || (int)API::VR::get_aim_method() != aim_method_) {
+        if (aim_now != want_aim || (int)API::VR::get_aim_method() != aim) {
             API::get()->param()->vr->set_mod_value("VR_AimMethod", want_aim.c_str());
-            API::VR::set_aim_method((API::VR::AimMethod)aim_method_);
+            API::VR::set_aim_method((API::VR::AimMethod)aim);
             event("uevr: VR_AimMethod was " + aim_now + ", set " + want_aim + " (now " +
                   API::VR::get_mod_value<std::string>("VR_AimMethod") + ")");
         }
