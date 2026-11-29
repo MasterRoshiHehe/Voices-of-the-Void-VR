@@ -99,3 +99,5 @@ touch_face_only=1
 touch_block_use=1
 touch_block_cm=30
 hand_marker_cm=1
+touch_marker=1
+touch_marker_cm=0.5

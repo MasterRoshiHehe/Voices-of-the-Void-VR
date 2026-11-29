@@ -590,3 +590,7 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - Right grip is E: a grip press that starts with that fingertip within `touch_block_cm` (30) of a keypad actor is kept from the game until released (`touch_block_use`), so E no longer presses the looked-at key while you finger-press. Same for the left grip (layer).
 - Look-at marker (`lookatBox`, game extent 5 = 10 cm cube) shrunk to half-size `hand_marker_cm` (1) in votv_hand_aim.lua; visual only (no collision). 0 = game size.
 - Hand placement offset (user's other note) left to the hands thread.
+
+### 2026-11-29 finger touch round 3 (feature/finger-touch-3)
+- Run 2026-11-29_17-03-03 (user 17:05: still can't press; look-at square not at the finger): build 17:02:03, 14 keypads found, tips arriving, pointing with grip worked, grip E kept from the game. No press: logged tip stayed 5-20 cm from the nearest key centre (nearest key_acc), while mark 17-04-32_732 shows the rendered fingertip on keys 4/7 and the hand ray origin 0.8 cm from Key_5. So the computed tip and the rendered fingertip likely disagree (or the finger went through the 2 cm key box); not proven.
+- Added: a small wire box at each computed fingertip (`touch_marker`, `touch_marker_cm`) so the touch point is visible in the headset, and 4x/s logs of the tip in the nearest key box's own frame when within 6 cm. Lua only.
