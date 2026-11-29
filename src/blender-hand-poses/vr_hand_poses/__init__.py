@@ -322,6 +322,15 @@ class VRHP_OT_load_hands(bpy.types.Operator):
             self.report({'ERROR'}, "The file has no armature")
             return {'CANCELLED'}
         arm = max(arms, key=lambda a: len(a.data.bones))
+        # CUE4Parse's glTF comes in 100x too small (a 1.5 m Kerfur is 1.5 cm). Scale the root object to real
+        # size so posing is comfortable; the export reads world space, so its cm values stay right.
+        size = max((b.head_local.length for b in arm.data.bones), default=0.0)
+        if 0.0 < size < 0.1:
+            top = arm
+            while top.parent is not None:
+                top = top.parent
+            top.scale = top.scale * 100.0
+            context.view_layer.update()
         st.armature = arm
         return finish_setup(self, context, arm)
 
