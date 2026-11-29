@@ -80,6 +80,13 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-29 Claude (typing-hands thread): VR hands type on the in-game keyboard while the controllers lie still (not run in game)
+
+- User 18:40: put the controllers down at a computer, VR hands go over the in-game keyboard and press the keys typed on the real keyboard.
+- Game code checked: `objects/laptop.txt` (laptop_C: `Enter Interface(widget, screen, lookAt_0, "enter laptop")`; `pcpart_keyboard` ChildActorComponent -> prop_C, mesh from `getPcPartsData`, physics prop on a cable), `objects/prop.txt` (StaticMesh component), `main/mainPlayer.txt` (activeInterface/isLookAt, as in check_computer_view). The keyboard has no key components; the computer widget reads the real keyboard through UMG focus.
+- Design: `src/votv_controls/typing.hpp` (idle detection: both controllers still for typing_idle_s at a computer, off on typing_wake_cm movement or any input; full-size key table VK -> col/row/hand/finger), `typing_test.cpp` (VERDICT PASS, 98 keys), dll `typing_tick` (UEVR controller poses, GetAsyncKeyState while typing and focused, finger dips via hand_mesh `typing`), `scripts/votv_typing.lua` (moves each PolyOne hand's frame so the index tip rests over F/J on the keyboard's top face, slides per key; frame relative transform restored on off). Settings typing_* in votv_controls.txt; menu page "Typing hands".
+- Open: key layout depends on the keyboard mesh (each "typing on" logs its size; tune typing_cols / typing_margin / typing_flip). Untested in game.
+
 ### 2026-11-29 Claude (computer-view-mirror thread): computer view head yaw mirrored -> game aim while the game holds the view (not run in game)
 
 - Evidence, run `logs\2026-11-29_18-28-05`: `18:29:52.095 [votv-ctl] down E (use <- r_grip)` on `lookAtActor=analogDScreenTest_2`, marks 18:29:58-18:30:01 (look_at analogDScreenTest_C). No view-target change logged (menu script logs view-target changes; none here), UEVR aim was 1 (head), camera offsets 0, no 2D/menu pin.

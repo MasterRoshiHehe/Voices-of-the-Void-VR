@@ -45,6 +45,7 @@ inline void build_rows(Menu& m) {
     link("main", "Game HUD and pause menu", "hud", "Where the game's flat HUD and pause menu sit in front of you (UEVR UI screen).");
     link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
+    link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
     link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
     link("main", "Turning and moving", "turn", "Smooth or snap turning, turn speed, running.");
     link("main", "Buttons and triggers", "buttons", "How far the triggers go before they count, and button timings.");
@@ -181,6 +182,20 @@ inline void build_rows(Menu& m) {
     tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys.");
     num("touch", "Dot size", "touch_marker_cm", 0.5f, 0.1f, 3, 0.1f, "%.1f cm", "Size of the fingertip dot.");
     tog("touch", "Vibrate on press", "touch_haptic", 0, "A short buzz when a key registers (off by default: haptics stay off unless you want them).");
+
+    // ---- typing hands mod (typing.hpp + votv_typing.lua)
+    page("typing", "Typing hands", "main");
+    tog("typing", "Typing hands", "typing_on", 1, "Put both controllers down at a computer and the VR hands move onto its keyboard and type what you type. Off: hands stay on the controllers.");
+    tog("typing", "Only at computers", "typing_need_computer", 1, "On: only while the game holds your view on a screen. Off: anywhere (the hands still need a computer nearby).");
+    num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
+    num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
+    cm("typing", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
+    cm("typing", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
+    num("typing", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    num("typing", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
+    tog("typing", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
+    num("typing", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
+    tog("typing", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

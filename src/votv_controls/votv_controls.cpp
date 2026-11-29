@@ -23,6 +23,7 @@
 #include "uevr/Plugin.hpp"
 #include "mapper.hpp"
 #include "hand_mesh.hpp"
+#include "typing.hpp"
 #include "menu_panel.hpp"
 #include "settings_rows.hpp"
 
@@ -127,6 +128,7 @@ public:
         {   // hand mesh: bind, curl from the controllers, skin (runs whatever blocks the key mapping below)
             const float dt = hand_t_ > 0 ? (float)std::clamp((t - hand_t_) / 1000.0, 0.0, 0.1) : 0.f;
             hand_t_ = t;
+            typing_tick(t, p);
             auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
             if (!msg.empty()) event("hands: " + msg);
             send_tips(t);
@@ -574,7 +576,71 @@ public:
         if (ec) { fs::remove(p, ec); fs::rename(tmp, p, ec); }
     }
 
+    // Typing hands (typing.hpp, votv_typing.lua): controllers lying still at a computer -> hands over the in-game
+    // keyboard; each real key press dips the matching finger. Lua event "votv_type":
+    //   "on <right comp> <left comp> <lcol> <lrow> <rcol> <rrow>"  (PolyOne hand components, index home keys)
+    //   "off", "tip <side> x y z" (index fingertip, mesh cm), "key <side> <finger> <dcol> <drow>" (key - finger home)
+    void typing_tick(double t, const votv::PadState& p) {
+        const auto li = API::VR::get_left_controller_index(), ri = API::VR::get_right_controller_index();
+        const bool ok = li != (UEVR_TrackedDeviceIndex)-1 && ri != (UEVR_TrackedDeviceIndex)-1 && API::VR::is_hmd_active();
+        typing::P3 l{}, r{};
+        if (ok) {
+            auto pl = API::VR::get_pose(li), pr = API::VR::get_pose(ri);
+            l = {pl.position.x, pl.position.y, pl.position.z};
+            r = {pr.position.x, pr.position.y, pr.position.z};
+        }
+        const bool zero = l.x == 0 && l.y == 0 && l.z == 0;
+        const bool input = p.buttons != 0 || p.lt > 0.15f || p.rt > 0.15f || std::fabs(p.lx) > 0.3f || std::fabs(p.ly) > 0.3f
+                           || std::fabs(p.rx) > 0.3f || std::fabs(p.ry) > 0.3f || menu_.is_open();
+        const int ch = idle_.update(t, l, r, ok && !zero, input, computer_view_);
+        if (ch > 0) {
+            float c0, r0, c1, r1;
+            typing::home(0, 1, c0, r0); typing::home(1, 1, c1, r1);
+            const std::string rn = hands_.comp_name(1), ln = hands_.comp_name(0);
+            if (rn.empty() || ln.empty()) { idle_.force_off(t, l, r); return; }
+            char b[256]; snprintf(b, sizeof b, "on %s %s %.2f %.2f %.2f %.2f", rn.c_str(), ln.c_str(), c0, r0, c1, r1);
+            API::get()->dispatch_lua_event("votv_type", b);
+            hands_.typing = true;
+            for (int vk = 0; vk < 256; ++vk) key_down_[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
+            tip_sent_t_ = 0;
+            event(std::string("typing on (controllers still ") + std::to_string(idle_.s.idle_s) + " s at a computer)");
+        } else if (ch < 0) {
+            hands_.typing = false;
+            API::get()->dispatch_lua_event("votv_type", "off");
+            event("typing off");
+        }
+        if (!idle_.typing) return;
+        if (t - tip_sent_t_ > 300) {
+            tip_sent_t_ = t;
+            for (int side = 0; side < 2; ++side) {
+                handmesh::V3 tip;
+                if (hands_.pressing(side, t) || !hands_.tip_local(side, tip)) continue;
+                char b[96]; snprintf(b, sizeof b, "tip %d %.2f %.2f %.2f", side, tip.x, tip.y, tip.z);
+                API::get()->dispatch_lua_event("votv_type", b);
+            }
+        }
+        if (!game_has_focus()) return;
+        int n = 0;
+        const typing::KeyInfo* keys = typing::key_table(n);
+        for (int i = 0; i < n; ++i) {
+            const auto& k = keys[i];
+            const bool down = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
+            if (down == key_down_[k.vk]) continue;
+            key_down_[k.vk] = down;
+            if (!down) continue;
+            hands_.press(k.side, k.finger, t);
+            float hc, hr; typing::home(k.side, k.finger, hc, hr);
+            char b[96]; snprintf(b, sizeof b, "key %d %d %.2f %.2f", k.side, k.finger, k.col - hc, k.row - hr);
+            API::get()->dispatch_lua_event("votv_type", b);
+            if (typing_log_) event(std::string("typing key ") + std::to_string(k.vk) + " " + b);
+        }
+    }
+
 private:
+    typing::Idle idle_;
+    bool key_down_[256]{};
+    double tip_sent_t_{0};
+    bool typing_log_{false};
     vmenu::Menu menu_;
     vpanel::Panel panel_;
     std::mutex head_mtx_;
@@ -739,6 +805,16 @@ private:
         hs.point_trig = num("touch_point_trig", hs.point_trig);
         hs.point_curl = num("touch_point_curl", hs.point_curl);
         hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
+        idle_.s.on = num("typing_on", 1) != 0 && hs.on;
+        idle_.s.need_computer = num("typing_need_computer", 1) != 0;
+        idle_.s.idle_s = std::max(0.2f, num("typing_idle_s", idle_.s.idle_s));
+        idle_.s.still_cm = std::max(0.2f, num("typing_still_cm", idle_.s.still_cm));
+        idle_.s.wake_cm = std::max(idle_.s.still_cm, num("typing_wake_cm", idle_.s.wake_cm));
+        nums("typing_curl", hs.type_curl, 5);
+        hs.type_press = num("typing_press", hs.type_press);
+        hs.type_press_ms = num("typing_press_ms", hs.type_press_ms);
+        hs.type_speed = num("typing_speed", hs.type_speed);
+        typing_log_ = num("typing_log", 0) != 0;
         touch_on_ = num("touch_on", 1) != 0;
         touch_block_use_ = num("touch_block_use", 1) != 0;
         touch_block_aim_ = num("touch_block_aim", 1) != 0;
