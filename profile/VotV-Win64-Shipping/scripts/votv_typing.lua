@@ -5,7 +5,7 @@
 -- buttons my VR hands will press buttons on the keyboard in game".
 --
 -- votv_controls.dll (typing.hpp) decides when: both controllers still for typing_idle_s while the game holds the view
--- on a computer; it ends as soon as a controller moves (typing_wake_cm) or any button is touched. It curls the fingers
+-- on a computer; it ends when any button, trigger or stick is touched (or a controller moves, with typing_wake_move=1). It curls the fingers
 -- (typing pose, the key's finger dips per real key press) and sends "votv_type" Lua events:
 --   on <right comp> <left comp> <lcol> <lrow> <rcol> <rrow> | off | tip <side> x y z | key <side> <finger> <dcol> <drow>
 -- This script places the two PolyOne hands (votv_hands.lua, hands_style 4) over the desk keyboard: it moves each hand's
