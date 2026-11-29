@@ -83,6 +83,11 @@ The in-game hands are PolyOne Studio's "Free Pack - VR Hands (Rigged)" (CC-BY 4.
 (`hands_style=4`) and skins it every frame. Default poses are built in (no Blender needed): relaxed open hand,
 trigger curls the index, grip curls middle/ring/pinky and half the thumb, A/B/X/Y or stick click press the thumb.
 Tuning in `votv_controls.txt`: `handsp_relax`, `handsp_trigger`, `handsp_grip`, `handsp_thumb_press`,
-`handsp_thumb_grip`, `handsp_speed`; placement `handsp_x/y/z/pitch/yaw/roll`. The Blender add-on auto-maps
+`handsp_thumb_grip`, `handsp_speed`; placement `handsp_x/y/z/pitch/yaw/roll`. Thumb buttons come from UEVR's
+per-hand actions (A/B right, X/Y left; `handsp_thumb_src=1` falls back to the pad bit masks
+`handsp_thumb_bits_r/l`); each change is logged as `hands: thumb press L=.. R=..`.
+Flashlight grip (light on, left hand): absolute joint angles `handsp_hold_<thumb|index|middle|ring|pinky>=a,b,c`
+(knuckle to tip, degrees) and `handsp_hold_thumb_swing=z,x`, fitted around the game's flashlight with
+`src/handmesh/grip_fit`; placement `flash_hold_x/y/z`, `flash_hold_tilt`, `flash_hold_beam`, `flash_model_x`. The Blender add-on auto-maps
 the PolyOne bones (`J_Right_HandIndex1` ...) when you load `Hands VR.fbx`; reading its JSON presets in game is
 still to do.

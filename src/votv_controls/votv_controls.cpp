@@ -288,8 +288,21 @@ private:
         hs.thumb_press = num("handsp_thumb_press", hs.thumb_press);
         hs.thumb_grip = num("handsp_thumb_grip", hs.thumb_grip);
         hs.speed = num("handsp_speed", hs.speed);
-        hs.hold_fingers = num("handsp_hold_fingers", hs.hold_fingers);
-        hs.hold_thumb = num("handsp_hold_thumb", hs.hold_thumb);
+        auto nums = [&](const char* key, float* out, int n) {  // "key=a,b,c"
+            auto pos = text.find(std::string(key) + "=");
+            if (pos == std::string::npos) return;
+            const char* c = text.c_str() + pos + strlen(key) + 1;
+            for (int i = 0; i < n; ++i) {
+                char* end = nullptr; float v = strtof(c, &end);
+                if (end == c) return;
+                out[i] = v; c = end;
+                if (*c != ',') return;
+                ++c;
+            }
+        };
+        static const char* fingers[5] = {"thumb", "index", "middle", "ring", "pinky"};
+        for (int f = 0; f < 5; ++f) nums(("handsp_hold_" + std::string(fingers[f])).c_str(), hs.hold_deg[f], 3);
+        nums("handsp_hold_thumb_swing", hs.hold_thumb_swing, 2);
         hs.thumb_src = (int)num("handsp_thumb_src", (float)hs.thumb_src);
         hs.thumb_bits_r = (uint16_t)num("handsp_thumb_bits_r", (float)hs.thumb_bits_r);
         hs.thumb_bits_l = (uint16_t)num("handsp_thumb_bits_l", (float)hs.thumb_bits_l);

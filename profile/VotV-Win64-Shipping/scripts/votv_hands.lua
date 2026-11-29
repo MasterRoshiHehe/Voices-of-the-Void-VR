@@ -19,8 +19,8 @@ local function log(s) pcall(function() uevr.params.functions.log_info("[votv-han
 
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
-              flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 8,
-              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -20 }
+              flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 18.3, flash_hold_tilt = 20,
+              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3 }
 local active = false
 
 local function parse_cfg(text)
@@ -368,11 +368,13 @@ end
 -- Live: handsp_x/y/z (cm), handsp_pitch/yaw/roll (deg, yaw and roll mirrored on the left hand), hands_scale,
 -- frame placement as the built hands (hands_x/y/z/pitch/yaw/roll).
 st.poly, st.hold = {}, {}
--- Flashlight grip (user 2026-11-29: "flashlight actually held in the hand with a matching hand pose"): while the
--- light is on, the flashlight hand turns so its fist hole runs along the controller's forward axis (thumb side
--- forward, fingers wrapped underneath) and the plugin curls it into the hold pose. FIST = centre of the fist hole in
--- mesh space (cm), measured from the skinned hold pose (src/handmesh test, 2026-11-29).
-local FIST = { x = 7.5, y = 0, z = -4.8 }
+-- Flashlight grip (user 2026-11-29: "flashlight actually held in the hand with a matching hand pose"; round 2: full
+-- wrap, thumb over the top, no clipping, head past the index finger). While the light is on, the flashlight hand turns
+-- so the barrel runs along the controller's forward axis and the plugin blends it into the hold pose
+-- (handsp_hold_* in votv_controls.txt). GRIP = a point on the barrel axis in mesh space (cm); the axis lies across
+-- the palm, tilted flash_hold_tilt degrees (index end towards the fingers, as in a real power grip). Fitted offline
+-- around the game's flashlight mesh (barrel radius 3.1 cm, grip section at model x = -5) on 2026-11-29.
+local GRIP = { x = 6, z = -3.67 }
 local function place_poly(side)
     local c = st.poly[side]
     if c == nil then return end
@@ -380,10 +382,12 @@ local function place_poly(side)
     local h = struct("ScriptStruct /Script/Engine.HitResult")
     pcall(function()
         if st.hold[side] then
-            -- mesh X (fingers) -> down, mesh Z (back of hand) -> outwards (+Y right hand), so mesh Y on the thumb
-            -- side -> forward; then the fist centre is moved onto the controller (plus flash_hold_x/y/z).
-            c:K2_SetRelativeRotation(kml:MakeRotFromXZ(vec(0, 0, -1), vec(0, m, 0)), false, h, false)
-            c:K2_SetRelativeLocation(vec(cfg.flash_hold_x, -m * FIST.z + m * cfg.flash_hold_y, FIST.x + cfg.flash_hold_z), false, h, false)
+            -- barrel axis (thumb side) -> forward, mesh Z (back of hand) -> outwards (+Y right hand), so mesh X
+            -- (fingers) points down, tipped forward by the tilt; then the grip point goes onto the controller (plus
+            -- flash_hold_x/y/z).
+            local s, k = math.sin(math.rad(cfg.flash_hold_tilt)), math.cos(math.rad(cfg.flash_hold_tilt))
+            c:K2_SetRelativeRotation(kml:MakeRotFromXZ(vec(s, 0, -k), vec(0, m, 0)), false, h, false)
+            c:K2_SetRelativeLocation(vec(cfg.flash_hold_x - s * GRIP.x, m * cfg.flash_hold_y - m * GRIP.z, cfg.flash_hold_z + k * GRIP.x), false, h, false)
         else
             c:K2_SetRelativeLocation(vec(cfg.handsp_x, m * cfg.handsp_y, cfg.handsp_z), false, h, false)
             c:K2_SetRelativeRotation(rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll), false, h, false)
@@ -391,12 +395,14 @@ local function place_poly(side)
     end)
 end
 
--- Where the light sits on the flashlight hand's mesh: just ahead of the fist along the beam (thumb side).
+-- Where the light sits on the flashlight hand's mesh: on the barrel axis, flash_hold_beam ahead of the grip point
+-- (just past the flashlight's head; the model hangs off the light at flash_model_x).
 local function light_on_hand(side)
     local m = side == 1 and 1 or -1
     local h = struct("ScriptStruct /Script/Engine.HitResult")
-    st.light:K2_SetRelativeLocation(vec(FIST.x, FIST.y - m * cfg.flash_hold_beam, FIST.z), false, h, false)
-    st.light:K2_SetRelativeRotation(rot(0, -m * 90, 0), false, h, false)
+    local s, k = math.sin(math.rad(cfg.flash_hold_tilt)), math.cos(math.rad(cfg.flash_hold_tilt))
+    st.light:K2_SetRelativeLocation(vec(GRIP.x + s * cfg.flash_hold_beam, -m * k * cfg.flash_hold_beam, GRIP.z), false, h, false)
+    st.light:K2_SetRelativeRotation(rot(0, -m * (90 - cfg.flash_hold_tilt), 0), false, h, false)
 end
 
 local function make_poly_hand(pawn, side)
