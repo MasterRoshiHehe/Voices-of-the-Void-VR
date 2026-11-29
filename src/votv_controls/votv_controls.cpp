@@ -153,9 +153,11 @@ public:
         }
         std::string out;
         for (int side = 0; side < 2; ++side) {
-            handmesh::V3 w; bool pointing = false;
-            if (!hands_.tip_world(side, w, pointing)) { if (!tip_fail_logged_[side]) { tip_fail_logged_[side] = true; event(std::string("touch: no fingertip for the ") + (side ? "right" : "left") + " hand yet"); } continue; }
-            char b[96]; snprintf(b, sizeof b, "%d %d %.2f %.2f %.2f;", side, pointing ? 1 : 0, w.x, w.y, w.z);
+            handmesh::V3 w, lp; bool pointing = false;
+            if (!hands_.tip_world(side, w, pointing, &lp)) { if (!tip_fail_logged_[side]) { tip_fail_logged_[side] = true; event(std::string("touch: no fingertip for the ") + (side ? "right" : "left") + " hand yet"); } continue; }
+            // world tip, then the same tip in the hand mesh component's own space (votv_touch.lua re-places it with
+            // the component's transform at its own tick, so player movement/turning in between doesn't leave it behind)
+            char b[160]; snprintf(b, sizeof b, "%d %d %.2f %.2f %.2f %.3f %.3f %.3f;", side, pointing ? 1 : 0, w.x, w.y, w.z, lp.x, lp.y, lp.z);
             out += b;
             for (auto* o : locks_) {
                 if (!API::UObjectHook::exists(o)) continue;
