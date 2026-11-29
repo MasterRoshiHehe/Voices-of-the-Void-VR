@@ -97,6 +97,16 @@ int main() {
         r.m.trigger_action[0] = ""; r.step(p); p.lt = 0; r.step(p); p.lt = 0.9f; r.step(p); p.lt = 0; r.step(p);
         check("trigger override = F, released as F", r.take(), "+F -F +LeftAlt -LeftAlt");
     }
+    {   // held in the right hand: R3 = F (tap/hold kept); layer + R3 still = mark
+        Rec r; r.m.s.stick_flashlight = false; r.m.stick_flash[1] = true; r.step(pad(PAD_RTHUMB)); r.step(pad(PAD_RTHUMB), 600); r.step(pad());
+        check("held right: r_thumb = F", r.take(), "+F -F");
+    }
+    {   // held in the left hand: L3 with the stick centred = F; L3 while walking = run
+        Rec r; r.m.stick_flash[0] = true; r.step(pad(PAD_LTHUMB)); r.step(pad());
+        check("held left: l_thumb centred = F", r.take(), "+F -F");
+        PadState p; p.ly = 0.9f; r.step(p); p.buttons = PAD_LTHUMB; r.step(p); p.buttons = 0; r.step(p); r.step(pad());
+        check("held left: l_thumb walking = run", r.take(), "+W +LeftShift -W -LeftShift");
+    }
     {   // Input.ini parsing: rebinding use to F is honoured; modified bindings ignored
         auto b = parse_input_ini("ActionMappings=(ActionName=\"use\",bShift=False,bCtrl=False,bAlt=False,bCmd=False,Key=F)\n"
                                  "ActionMappings=(ActionName=\"Jump\",bShift=True,bCtrl=False,bAlt=False,bCmd=False,Key=J)\n");

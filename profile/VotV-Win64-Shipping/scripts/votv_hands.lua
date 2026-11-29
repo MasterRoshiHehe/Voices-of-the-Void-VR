@@ -466,7 +466,8 @@ local function apply_hand_offsets() for side = 0, 1 do if st.hand_bone and st.ha
 -- within flash_holster_r cm: votv_controls.dll keeps that grip from the game and sends "grab", which draws or stows
 -- (the flashlight stays in the hand after the grip is let go: the left grip is also the button layer). Stowing turns
 -- the light off (flash_stow_off) the way the game's F tap does (mainPlayer_C.flashlight = false; "Flashlight Update").
--- While drawn, the dll makes that hand's trigger the game's flashlight key (tap on/off, hold = beam mode), and the
+-- While drawn, the dll makes that hand's stick click the game's flashlight key (tap on/off, hold = beam mode; user
+-- 18:36, was the trigger; left: only with the stick centred, else run), and the
 -- right stick click no longer sends F (ctl_stick_flashlight).
 -- Glow (flash_glow): a small point light just ahead of the lens, as the game's own crank flashlight has
 -- (prop_equipment_flashlight_c.PointLight: intensity 150, radius 20, no shadows, 5 cm ahead), so the lens, the

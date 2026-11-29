@@ -257,7 +257,7 @@ data) is a later item.
 | Right stick left/right | smooth turn | |
 | Right stick up/down | mouse wheel (hold distance) | menus: scroll |
 | Left grip at the left hip | draw / put back the flashlight (body holster, `flash_holster=1`) | stays in the hand after letting go |
-| Left trigger while holding the flashlight | flashlight on/off (tap), beam mode (hold) | replaces right stick click (`ctl_stick_flashlight=0`) |
+| Stick click of the hand holding the flashlight (L3 left / R3 right) | flashlight on/off (tap), beam mode (hold) | user 2026-11-29 18:36; L3 only with the left stick centred (clicked while walking = run); layer + R3 stays mark; triggers keep their normal actions |
 | Left stick | walk (W/A/S/D) | |
 | Left stick click | run (latched until the stick centres) | |
 | Left trigger | Alt: use equipment | |

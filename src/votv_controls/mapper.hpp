@@ -102,6 +102,10 @@ public:
     // Per-trigger action override (logical hands, after the left-handed swap: 0 left, 1 right); empty = default
     // (left activateequipment, right fire). The flashlight holster sets "flashlight" for the hand holding it.
     std::string trigger_action[2];
+    // Stick click = flashlight on the hand holding it (logical hands; user 2026-11-29: "map the button to turn it on/off
+    // to a stick click on whichever hand is carrying it (IE R3/L3)"). Left: only with the stick centred, so a click
+    // while walking still starts running.
+    bool stick_flash[2]{false, false};
 
     // Feed one sample. t_ms: monotonic milliseconds.
     void update(PadState p, double t_ms) {
@@ -112,7 +116,7 @@ public:
 
         // Digital buttons: the action chosen at press time is the one released, even if the layer changed.
         button(PAD_RSHOULDER, p, "use", "use");
-        button(PAD_RTHUMB, p, s.stick_flashlight ? "flashlight" : "", "mark");   // layer + stick click = mark (votv_marks.dll); "mark" has no key, so nothing is sent
+        button(PAD_RTHUMB, p, (s.stick_flashlight || stick_flash[1]) ? "flashlight" : "", "mark");   // layer + stick click = mark (votv_marks.dll); "mark" has no key, so nothing is sent
         button(PAD_X, p, "crouch", "highlightnearby");
         button(PAD_Y, p, "inventory", "zoom");
         button(PAD_A, p, "jump", "lockobject");
@@ -129,8 +133,12 @@ public:
         // Run: stick click; latched until the stick returns to centre (or while the click is held).
         const bool click = (p.buttons & PAD_LTHUMB) != 0;
         const float lmag = std::sqrt(p.lx * p.lx + p.ly * p.ly);
-        if (click && !(last_.buttons & PAD_LTHUMB)) run_latched_ = true;
-        if (!s.run_latch) run_latched_ = click;
+        if (click && !(last_.buttons & PAD_LTHUMB)) {
+            if (stick_flash[0] && !layer && lmag < s.stick_centre) { lclick_flash_ = true; press("flashlight", "l_thumb"); }
+            else run_latched_ = true;
+        }
+        if (!click && lclick_flash_) { lclick_flash_ = false; release("flashlight", "l_thumb"); }
+        if (!s.run_latch) run_latched_ = click && !lclick_flash_;
         else if (!click && lmag < s.stick_centre) run_latched_ = false;
         hold_action(run_, run_latched_, "run", "l_thumb");
 
@@ -168,7 +176,7 @@ public:
         for (auto& [bit, b] : buttons_) { b.action.clear(); b.armed = false; }
         trig_pressed_[0].clear(); trig_pressed_[1].clear();
         rt_down_ = lt_down_ = fwd_ = back_ = left_ = right_ = run_ = rotate_ = false;
-        rt_armed_ = lt_armed_ = false; run_latched_ = false; armed_start_ = false; wheel_dir_ = 0;
+        rt_armed_ = lt_armed_ = false; run_latched_ = false; lclick_flash_ = false; armed_start_ = false; wheel_dir_ = 0;
         if (layer_) { layer_ = false; if (sink.layer_changed) sink.layer_changed(false); }
     }
 
@@ -181,7 +189,7 @@ private:
     PadState last_{};
     double last_t_{0}, wheel_t_{0}, start_t_{0};
     bool layer_{false}, rt_down_{false}, lt_down_{false}, rt_armed_{true}, lt_armed_{true};
-    bool fwd_{false}, back_{false}, left_{false}, right_{false}, run_{false}, rotate_{false}, run_latched_{false};
+    bool fwd_{false}, back_{false}, left_{false}, right_{false}, run_{false}, rotate_{false}, run_latched_{false}, lclick_flash_{false};
     bool start_long_{false}, armed_start_{true};
     int wheel_dir_{0};
     std::string trig_pressed_[2];

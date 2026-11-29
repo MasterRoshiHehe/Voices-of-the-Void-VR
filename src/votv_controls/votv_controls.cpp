@@ -196,15 +196,15 @@ public:
     // (Lua draws or stows). While a hand holds it, that hand's trigger sends the game's flashlight key (tap = on/off,
     // hold = beam mode, exactly as the keyboard F in mainPlayer_C), instead of its normal action.
     void holster_input(votv::PadState& p) {
-        mapper_.trigger_action[0].clear(); mapper_.trigger_action[1].clear();
+        mapper_.stick_flash[0] = mapper_.stick_flash[1] = false;
         if (!flash_holster_) { holster_masked_[0] = holster_masked_[1] = false; return; }
         const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
         for (int side = 0; side < 2; ++side) {
             const int f = hands_.flag(side);
             const bool holding = f == 21 || f == 23, at_holster = f == 22 || f == 23;
             const int logical = mapper_.s.left_handed ? 1 - side : side;
-            if (holding) mapper_.trigger_action[logical] = "flashlight";
-            if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its trigger = flashlight" : " hand let go")); }
+            if (holding) mapper_.stick_flash[logical] = true;   // was the trigger (user 2026-11-29 18:36: stick click instead)
+            if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its stick click = flashlight" : " hand let go")); }
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !holster_grip_was_[side]) {
                 holster_masked_[side] = at_holster;
