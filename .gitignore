@@ -79,3 +79,6 @@ __pycache__/
 .vscode/
 Thumbs.db
 desktop.ini
+
+# VR hand mesh exported from the game for Blender (Export-Hand-Mesh.bat) and the add-on zip
+hand-mesh/

@@ -547,3 +547,9 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 ### 2026-11-29 hands: finger curl reverted (hands revert thread)
 - User 2026-11-29: rest pose looked wrong, trigger bent two fingers. All finger curl/pose logic since 1c36658 reverted: votv_hands.lua, votv_controls.cpp/CMakeLists back to 1c36658 (build stamp kept); removed xr_hands.hpp (OpenXR hand tracking), hand presets, debug panel, Hand-Tuner, animread, game-pose generation in run-vr.ps1, hands_* finger keys. Kept: Kerfur Omega hand mesh, hand placement/rotation, flashlight, marks.
 - Hands now stay in the mesh's reference pose. Finger poses to come back via the Blender add-on (tools/blender-hand-poses, feature/blender-hand-poses).
+
+### 2026-11-29 hands: Blender VR Hand Poses add-on (hands revert thread)
+- Add-on `src/blender-hand-poses/vr_hand_poses` (finger mapping per hand/segment, named pose presets with controller binding, JSON export/import). Format + use: docs/HAND-POSES.md. Tested headless with bpy 4.2 on a synthetic Kerfur-named rig (load glb, auto-fill, assign, highlight, presets, mirror, export/import, zip install).
+- `Export-Hand-Mesh.bat` -> scripts/export-hand-mesh.ps1: builds src/handmesh (CUE4Parse glTF export of kerfurOmega_KelSkin) into tools/handmesh, writes hand-mesh/kerfur_hands.glb + vr_hand_poses.zip (gitignored).
+- Skeleton check (dumps/assets/skeleton_bones.txt): hand_R/L, finger_<1..4>_<1..3>_<R|L>, no thumb_* bones; thumb digit unnamed, default guess finger_1.
+- Next: mod reads votv_hand_poses.json (delta per bone in component space, formula in the doc) and picks presets by controller state; not wired yet.
