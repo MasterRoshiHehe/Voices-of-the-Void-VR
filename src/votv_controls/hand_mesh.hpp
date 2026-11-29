@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <sstream>
@@ -78,6 +79,8 @@ struct HandSettings {
     float seg_deg[3] = {65, 85, 55};         // full curl per joint, fingers
     float thumb_deg[3] = {25, 30, 30};       // full curl per joint, thumb (bends across the palm)
     float speed = 18;                        // smoothing (1/s)
+    int thumb_src = 0;                       // 0 = UEVR per-hand actions, 1 = XInput bit masks below
+    uint16_t thumb_bits_r = 0x5080, thumb_bits_l = 0xA040;  // fallback masks (A|X|RTHUMB, B|Y|LTHUMB)
 };
 
 class HandMeshes {
@@ -141,7 +144,13 @@ public:
         if ((hands_[0].comp == nullptr || hands_[1].comp == nullptr) && t_ms - scan_t_ > 500) { scan_t_ = t_ms; msg += scan(); }
         // controller -> finger targets
         const bool rgrip = buttons & 0x0200, lgrip = buttons & 0x0100;               // shoulders = grips (UEVR)
-        const bool rface = buttons & (0x1000 | 0x2000 | 0x0080), lface = buttons & (0x4000 | 0x8000 | 0x0040);
+        bool rface = false, lface = false;
+        face_buttons(buttons, lface, rface);
+        if (lface != last_face_[0] || rface != last_face_[1]) {
+            last_face_[0] = lface; last_face_[1] = rface;
+            char b[96]; snprintf(b, sizeof b, "thumb press L=%d R=%d (%s, pad bits 0x%04x); ", lface, rface, face_src_, buttons);
+            msg += b;
+        }
         for (int side = 0; side < 2; ++side) {
             Hand& h = hands_[side];
             if (h.comp == nullptr || !h.section) continue;
@@ -169,6 +178,36 @@ public:
 
 private:
     Hand hands_[2];
+    bool last_face_[2] = {false, false};
+    const char* face_src_ = "";
+    bool actions_tried_ = false;
+    UEVR_ActionHandle act_[4] = {};  // A/B right, A/B left (= X/Y), from UEVR's own per-hand actions
+    UEVR_ActionHandle act_click_ = nullptr;
+
+    // Per-hand thumb buttons. UEVR's per-hand actions say which hand pressed what; the XInput pad UEVR
+    // fills does not (user 2026-11-29: X and A both bent the right thumb). Fallback: live bit masks.
+    void face_buttons(uint16_t buttons, bool& l, bool& r) {
+        if (!actions_tried_) {
+            actions_tried_ = true;
+            const char* names[4] = {"/actions/default/in/AButtonRight", "/actions/default/in/BButtonRight",
+                                    "/actions/default/in/AButtonLeft", "/actions/default/in/BButtonLeft"};
+            for (int i = 0; i < 4; ++i) act_[i] = API::VR::get_action_handle(names[i]);
+            act_click_ = API::VR::get_action_handle("/actions/default/in/JoystickClick");
+        }
+        if (s.thumb_src == 0 && act_[0] && act_[1] && act_[2] && act_[3]) {
+            face_src_ = "uevr actions";
+            r = API::VR::is_action_active_any_joystick(act_[0]) || API::VR::is_action_active_any_joystick(act_[1]);
+            l = API::VR::is_action_active_any_joystick(act_[2]) || API::VR::is_action_active_any_joystick(act_[3]);
+            if (act_click_) {
+                r = r || API::VR::is_action_active(act_click_, API::VR::get_right_joystick_source());
+                l = l || API::VR::is_action_active(act_click_, API::VR::get_left_joystick_source());
+            }
+            return;
+        }
+        face_src_ = "pad masks";
+        r = (buttons & s.thumb_bits_r) != 0;
+        l = (buttons & s.thumb_bits_l) != 0;
+    }
     bool loaded_ = false;
     double scan_t_ = -1e9;
     API::UFunction* fn_create_ = nullptr;
