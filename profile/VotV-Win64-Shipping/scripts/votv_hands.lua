@@ -20,7 +20,7 @@ local function log(s) pcall(function() uevr.params.functions.log_info("[votv-han
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
               flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 18.3, flash_hold_tilt = 20,
-              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3 }
+              flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3 }
 local active = false
 
 local function parse_cfg(text)
@@ -416,8 +416,19 @@ local function make_poly_hand(pawn, side)
     pcall(function() c:SetCollisionEnabled(0) end)
     pcall(function() c:SetCastShadow(false) end)
     local mat = nil
-    pcall(function() mat = pawn.arms:GetMaterial(0) end)
+    -- hands_mat=1: the player body material (mesh_playerVisible = kerfurOmega_KelSkin, slot "inst_kel4_body",
+    -- texture tex_kel3_skin); the dll maps the UVs onto its glove/skin area (handsp_skin). The game's own FP arms
+    -- material (inst_kel_body) is WhiteSquareTexture, hence the white hands. hands_mat=0 = old arms material.
+    if cfg.hands_mat ~= 0 then pcall(function()
+        local src = pawn.mesh_playerVisible
+        for i = 0, src:GetNumMaterials() - 1 do
+            local m = src:GetMaterial(i)
+            if m ~= nil and m:get_fname():to_string():lower():find("body") then mat = m; break end
+        end
+    end) end
+    if mat == nil then pcall(function() mat = pawn.arms:GetMaterial(0) end) end
     if mat ~= nil then pcall(function() c:SetMaterial(0, mat) end) end
+    log("hands: PolyOne material " .. (mat and mat:get_fname():to_string() or "nil"))
     pcall(function() c:SetBoundsScale(9000 + side) end)   -- marker for votv_controls.dll (it resets it to 20)
     pcall(function() c.BoundsScale = 9000 + side end)
     st.poly[side] = c

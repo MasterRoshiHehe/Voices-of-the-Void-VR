@@ -96,6 +96,14 @@ struct HandSettings {
     // touch_point, touch_point_trig (trigger above this = not pointing), touch_point_curl, touch_point_thumb.
     bool point = true;
     float point_trig = 0.3f, point_curl = 0.9f, point_thumb = 0.5f;
+    // Skin (user 2026-11-29: "map the textures from the player model onto the new vr hands"). votv_hands.lua puts the
+    // player body material on the hand (inst_kel4_body, texture tex_kel3_skin, from mesh_playerVisible =
+    // kerfurOmega_KelSkin). PolyOne UVs do not match that atlas, so each vertex gets a UV on a straight line across
+    // the atlas's glove/wrist edge (u 0.205: dark glove at v 0.400, skin at v 0.469, edge at ~0.436): palm and
+    // proximal segments = glove, segments >= skin_seg = bare skin, so the hands look like Kel's fingerless gloves.
+    // handsp_skin: 0 = PolyOne's own UVs, 1 = glove + skin, 2 = all skin. Read once at load (restart to change).
+    int skin = 1, skin_seg = 2;
+    float uv_glove[2] = {0.205f, 0.400f}, uv_skin[2] = {0.205f, 0.469f};
 };
 
 class HandMeshes {
@@ -143,7 +151,15 @@ public:
             h.out_p.resize(h.verts.size()); h.out_n.resize(h.verts.size());
             find_tip(h);
             h.uv.clear();
-            for (auto& v : h.verts) { h.uv.push_back(v.u); h.uv.push_back(v.v); }
+            for (auto& v : h.verts) {
+                if (s.skin == 0) { h.uv.push_back(v.u); h.uv.push_back(v.v); continue; }
+                float t = 0;  // share of the vertex skinned to bare-skin segments
+                for (int k = 0; k < 4; ++k) if (v.w[k] > 0 && h.bones[v.b[k]].seg >= s.skin_seg) t += v.w[k];
+                if (s.skin == 2) t = 1;
+                t = std::min(1.f, std::max(0.f, t));
+                h.uv.push_back(s.uv_glove[0] + (s.uv_skin[0] - s.uv_glove[0]) * t);
+                h.uv.push_back(s.uv_glove[1] + (s.uv_skin[1] - s.uv_glove[1]) * t);
+            }
         }
         loaded_ = true;
         status = "loaded " + std::to_string(hands_[1].verts.size()) + "+" + std::to_string(hands_[0].verts.size()) + " verts";

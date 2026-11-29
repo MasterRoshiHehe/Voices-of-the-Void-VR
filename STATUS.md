@@ -66,6 +66,8 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 - [ ] **Item-selection marker offset and inverted** (user 23:48, OpenXR run 00:43): the hover/selection marker sits "a little too high and too much to the right", and moving the mouse down makes it move up. Explanation (not yet proven): with `VR_DecoupledPitch=true` the eye view ignores the game camera's mouse pitch, but the marker is a screen-space widget placed by projecting the object through the *game* camera, then shown on the 2 m UI panel. Mouse down pitches the game camera down, the object projects higher on the flat screen, so the marker goes up while the world in the headset doesn't move. The static offset is the flat-screen projection not matching the eye's view of the panel. Proposed single change (after the SteamVR run of the current build): `VR_AimMethod=1` (Head/HMD; UEVR 1.05 enum: 0 Game, 1 Head/HMD, 2 Right Controller, 3 Left Controller, 4/5 Two Handed) so the game's aim/control rotation follows the head and stops diverging from the view. Expected: marker stops moving against the mouse; some static offset may remain (panel vs eye projection); mouse pitch no longer aims. Other options if it doesn't: a world-space marker via UEVR Lua/UObjectHook, or hide the marker and use a head reticle.
 - [ ] **Injector runtime default overrides the profile**: UEVRInjector 1.05 writes its OpenXR/OpenVR radio into `Frontend_RequestedRuntime` at injection; with no saved settings it picks OpenVR, which starts SteamVR. Hit on both runs 2026-11-27 (00:17 and 00:25). Fixed 2026-11-27: OpenXR saved in this injector's user.config, run-vr.ps1 sets it every run; OpenXR runs 00:28, 00:43, 00:55 all requested openxr_loader.dll (check-run.ps1 runtime-request PASS).
 
+- [ ] **VR hands not lit by the flashlight** (user 2026-11-29 16:06): hands only get light bounced off surfaces, never the beam itself. Likely cause (unverified): votv_hands.lua `light_on_hand` puts the spotlight `flash_hold_beam` (18.3 cm) ahead of the grip, so both hands sit behind or beside the cone. Options: a small low-intensity point light at the lens, or check `LightingChannels` on the hand ProceduralMeshComponent vs the spotlight.
+
 ## Crash ledger
 
 | Date | Signature (module+offset or error ID) | Run | Build and settings | Doing what | Linked issue |
@@ -76,6 +78,12 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 | 2026-11-27 00:39:22, 00:47:26, 00:57:09, 01:02:32, 01:07:06, 01:10:38 | same: 0xc0000409 (fail-fast) at 0x7ff82415c28f, module unknown (Application log event 1000) | runs 00:28, 00:43, 00:55, 01:01, 01:05, 01:09 | 5e690d8f, UEVR 1.05, **OpenXR (VDXR) only** | quitting the game, every time | Exit-time crash on UEVR OpenXR shutdown (not Lua: first two runs had no scripts). Gameplay unaffected; saves made before quitting are fine as far as known. Owner: runtime thread. |
 
 ## Log
+
+### 2026-11-29 Claude (hand skin thread): PolyOne hands use the player body material (not run in game)
+
+- Cause of white hands: the game FP arms material `inst_kel_body` has tex = WhiteSquareTexture. Player body (`mesh_playerVisible` = kerfurOmega_KelSkin) uses `inst_kel4_body` / `tex_kel3_skin` (512 DXT1; decoded copy in hand-mesh\tex_kel3_skin.png, not committed).
+- votv_hands.lua `hands_mat=1` (default) takes the "body" material slot of mesh_playerVisible; falls back to the arms material. Logs `hands: PolyOne material <name>`.
+- PolyOne UVs do not match that atlas, so the dll remaps them at load (`handsp_skin=1`): palm + proximal segments sample the atlas glove (u 0.205, v 0.400), segments >= `handsp_skin_seg` (2) sample skin (v 0.469); the line between crosses the glove edge, giving Kel's fingerless-glove look. `handsp_skin=2` all skin, `0` original UVs; `handsp_uv_glove`/`handsp_uv_skin=u,v`. Needs a dll rebuild; restart to change.
 
 ### 2026-11-29 Claude (VR hands thread): thumb buttons per hand + flashlight wrap grip (offline, game not launched)
 
