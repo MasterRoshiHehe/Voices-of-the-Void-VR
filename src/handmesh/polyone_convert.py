@@ -66,6 +66,7 @@ for side, word in (("R", "Right"), ("L", "Left")):
         return Vector((v.dot(fwd), -v.dot(left), v.dot(up)))
 
     palm_h = Hd(palm).normalized()
+    across_h = -Hd(thumbside).normalized()  # from the thumb side towards the little finger
 
     # bones: hand + 3 segments per finger
     bones = [(f"J_{word}_Hand", -1, -1, 0)]
@@ -93,7 +94,10 @@ for side, word in (("R", "Right"), ("L", "Left")):
             continue
         head, X, Y, Z = frames[i]
         # curl moves the bone's +X towards the palm: axis = X x palm, in bone-local coordinates
-        a = X.cross(palm_h).normalized()
+        # Thumb (user 2026-11-29: thumbs looked weird): it bends across the palm towards the little finger,
+        # not straight into the palm.
+        towards = palm_h if fi > 0 else (palm_h + across_h * 0.8).normalized()
+        a = X.cross(towards).normalized()
         lines.append("curl %s %d %.5f %.5f %.5f" % (side, i, a.dot(X), a.dot(Y), a.dot(Z)))
 
     # vertices of this hand: weights mapped to our bones (wrist/arm/root groups -> hand)

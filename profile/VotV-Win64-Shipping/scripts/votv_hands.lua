@@ -19,6 +19,7 @@ local function log(s) pcall(function() uevr.params.functions.log_info("[votv-han
 
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
               handsp_x = -6, handsp_y = 0, handsp_z = 0, handsp_pitch = 0, handsp_yaw = 0, handsp_roll = 90,
+              flash_hold = 1, flash_hold_x = 9, flash_hold_y = 0, flash_hold_z = 2, flash_hold_beam = 8,
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -20 }
 local active = false
 
@@ -366,16 +367,36 @@ end
 -- and curls the fingers from trigger / grip / face buttons. Mesh origin = wrist, +X fingers, +Z back of the hand.
 -- Live: handsp_x/y/z (cm), handsp_pitch/yaw/roll (deg, yaw and roll mirrored on the left hand), hands_scale,
 -- frame placement as the built hands (hands_x/y/z/pitch/yaw/roll).
-st.poly = {}
+st.poly, st.hold = {}, {}
+-- Flashlight grip (user 2026-11-29: "flashlight actually held in the hand with a matching hand pose"): while the
+-- light is on, the flashlight hand turns so its fist hole runs along the controller's forward axis (thumb side
+-- forward, fingers wrapped underneath) and the plugin curls it into the hold pose. FIST = centre of the fist hole in
+-- mesh space (cm), measured from the skinned hold pose (src/handmesh test, 2026-11-29).
+local FIST = { x = 7.5, y = 0, z = -4.8 }
 local function place_poly(side)
     local c = st.poly[side]
     if c == nil then return end
     local m = side == 1 and 1 or -1
     local h = struct("ScriptStruct /Script/Engine.HitResult")
     pcall(function()
-        c:K2_SetRelativeLocation(vec(cfg.handsp_x, m * cfg.handsp_y, cfg.handsp_z), false, h, false)
-        c:K2_SetRelativeRotation(rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll), false, h, false)
+        if st.hold[side] then
+            -- mesh X (fingers) -> down, mesh Z (back of hand) -> outwards (+Y right hand), so mesh Y on the thumb
+            -- side -> forward; then the fist centre is moved onto the controller (plus flash_hold_x/y/z).
+            c:K2_SetRelativeRotation(kml:MakeRotFromXZ(vec(0, 0, -1), vec(0, m, 0)), false, h, false)
+            c:K2_SetRelativeLocation(vec(cfg.flash_hold_x, -m * FIST.z + m * cfg.flash_hold_y, FIST.x + cfg.flash_hold_z), false, h, false)
+        else
+            c:K2_SetRelativeLocation(vec(cfg.handsp_x, m * cfg.handsp_y, cfg.handsp_z), false, h, false)
+            c:K2_SetRelativeRotation(rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll), false, h, false)
+        end
     end)
+end
+
+-- Where the light sits on the flashlight hand's mesh: just ahead of the fist along the beam (thumb side).
+local function light_on_hand(side)
+    local m = side == 1 and 1 or -1
+    local h = struct("ScriptStruct /Script/Engine.HitResult")
+    st.light:K2_SetRelativeLocation(vec(FIST.x, FIST.y - m * cfg.flash_hold_beam, FIST.z), false, h, false)
+    st.light:K2_SetRelativeRotation(rot(0, -m * 90, 0), false, h, false)
 end
 
 local function make_poly_hand(pawn, side)
@@ -460,6 +481,12 @@ local function make_flashlight(pawn)
             tostring(light.Intensity), tostring(light.IntensityUnits), tostring(light.AttenuationRadius),
             tostring(light.InnerConeAngle), tostring(light.OuterConeAngle), tostring(light.IESTexture ~= nil), tostring(light.Mobility)))
     end)
+    if cfg.hands_style == 4 and cfg.flash_hold ~= 0 and st.poly[cfg.flash_hand] ~= nil then
+        mine:K2_AttachToComponent(st.poly[cfg.flash_hand], fname("None"), 0, 0, 0, false)
+        light_on_hand(cfg.flash_hand)
+        log("flashlight: light held in the " .. (cfg.flash_hand == 1 and "right" or "left") .. " hand")
+        return
+    end
     st.light_state = mc_state(mine, cfg.flash_hand)
     set_offset(st.light_state, cfg.flash_x, cfg.flash_y, cfg.flash_z)
     log("flashlight: own light on the " .. (cfg.flash_hand == 1 and "right" or "left") .. " controller (game light left in place, dimmed)")
@@ -515,7 +542,7 @@ end
 local function setup(pawn)
     st.pawn = pawn
     st.hands, st.hand_states, st.hand_base, st.calibrated, st.hand_bone = {}, {}, {}, {}, {}
-    st.poly = {}
+    st.poly, st.hold = {}, {}
     st.light, st.light_state, st.torch, st.torch_state, st.torch_vis = nil, nil, nil, nil, nil
     st.game_light, st.light_on, st.light_int = nil, nil, 0
     if not libs() then log("setup: Kismet libraries not found"); return end
@@ -577,7 +604,8 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
             if st.hands[side] ~= nil and not st.calibrated[side] and st.t > 0.5 then calibrate_hand(side); cfg._dirty = true end
         end
         if cfg._dirty then cfg._dirty = false; apply_hand_offsets()
-            if st.light_state then st.light_state:set_hand(cfg.flash_hand); set_offset(st.light_state, cfg.flash_x, cfg.flash_y, cfg.flash_z) end
+            if st.light_state then st.light_state:set_hand(cfg.flash_hand); set_offset(st.light_state, cfg.flash_x, cfg.flash_y, cfg.flash_z)
+            elseif st.light ~= nil then pcall(light_on_hand, cfg.flash_hand) end
             if st.torch_state then st.torch_state:set_hand(cfg.flash_hand) end
             if st.torch and st.torch_state == nil then pcall(function()
                 st.torch:K2_SetRelativeRotation(rot(0, cfg.flash_model_yaw, 0), false, struct("ScriptStruct /Script/Engine.HitResult"), false)
@@ -595,6 +623,18 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if st.torch ~= nil and st.game_light ~= nil then
             local on = cfg.flash_model ~= 0 and st.game_light:IsVisible()
             if on ~= st.torch_vis then st.torch_vis = on; st.torch:SetVisibility(on, false); log("flashlight model " .. (on and "shown" or "hidden")) end
+        end
+        -- hold pose: tell votv_controls.dll through BoundsScale (20 free, 21 holding) once it has consumed the 9000 marker
+        for side = 0, 1 do
+            local c = st.poly[side]
+            if c ~= nil then
+                local want = cfg.flash_hold ~= 0 and cfg.flash_hand == side and st.light_state == nil and st.light_on == true
+                if want ~= (st.hold[side] == true) then st.hold[side] = want; place_poly(side); log("hands: " .. (want and "holding" or "released") .. " the flashlight") end
+                pcall(function()
+                    local bs, target = c.BoundsScale, want and 21 or 20
+                    if bs ~= nil and bs < 100 and math.abs(bs - target) > 0.1 then c:SetBoundsScale(target) end
+                end)
+            end
         end
     end)
     if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end
