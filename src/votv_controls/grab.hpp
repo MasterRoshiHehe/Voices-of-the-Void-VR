@@ -1,0 +1,261 @@
+// VOTV VR: hand pickup and Half-Life: Alyx-style pull (pure logic, no UEVR calls, unit-tested in grab_test.cpp).
+//
+// User 2026-11-29: "physically pick up objects with my hand and have the hand do a grabbing pose depending on the
+// object", and "highlight items and then pull them towards me and catch them". The game itself still does every
+// pick-up, carry and drop (mainPlayer_C, dumps/blueprints/main/mainPlayer.txt):
+//   - E released with a physics prop as the look target: playerGrabbed_pre -> useAction -> pickupObject ->
+//     grabHandle (PhysicsHandle) grabs it; E pressed while grabbing: dropGrabObject (justDropped skips the release).
+//   - Each tick while carrying: grabHandle target = arm(grabLen).end (camera manager + forward x grabLen, which
+//     votv_hand_aim.lua puts on the right controller), rotation = grabTargetRotation (copied from grabrot).
+// This machine only decides when to tap E and what to aim the game's look ray at; votv_controls.cpp (GrabGlue)
+// reads the game state, sends the taps, and while a prop is held in the hand writes grabLen (how far along the
+// hand ray it sits) and grabrot/grabTargetRotation (it turns with the wrist).
+//
+//   near: grip pressed with the palm within grab_reach_cm of a loose physics prop -> look ray aimed at that prop
+//         (votv_aim event to votv_hand_aim.lua), E tapped, the game picks it up -> held in the hand until the grip
+//         is released (E tapped again = the game's drop; the prop keeps its velocity, so letting go mid-swing throws).
+//   far:  grip pressed while the hand ray points at a loose prop farther away -> it stays locked as the look target
+//         (highlighted by the game's own marker); a wrist flick (fast turn) or a pull towards you -> E tapped, the
+//         game grabs it, grabLen shrinks over pull_s so it flies into the hand; still gripping = caught and held,
+//         grip released in flight = it keeps flying at you (grip again near it to catch).
+//   anything else (doors, buttons, heavy props, the left-grip layer + grip): grip is the game's E as before.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace grab {
+
+struct V { float x = 0, y = 0, z = 0; };
+inline V add(V a, V b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V sub(V a, V b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V mul(V a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot(V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float len(V a) { return std::sqrt(dot(a, a)); }
+
+// Rotation matrix as three world-space axis columns (local X, Y, Z), like UE's FRotationMatrix rows.
+struct M { V x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}; };
+inline V mv(const M& m, V v) { return add(add(mul(m.x, v.x), mul(m.y, v.y)), mul(m.z, v.z)); }   // local -> world
+inline V mtv(const M& m, V v) { return {dot(m.x, v), dot(m.y, v), dot(m.z, v)}; }                 // world -> local
+inline M mm(const M& a, const M& b) { return {mv(a, b.x), mv(a, b.y), mv(a, b.z)}; }              // a * b
+inline M mtm(const M& a, const M& b) { return {mtv(a, b.x), mtv(a, b.y), mtv(a, b.z)}; }          // a^T * b
+
+struct Rot { float pitch = 0, yaw = 0, roll = 0; };   // FRotator order and meaning, degrees
+
+constexpr float kDeg = 3.14159265358979f / 180.f;
+
+// UE4 FRotationMatrix(FRotator): the world directions of the rotated local axes.
+inline M from_rot(Rot r) {
+    const float sp = std::sin(r.pitch * kDeg), cp = std::cos(r.pitch * kDeg);
+    const float sy = std::sin(r.yaw * kDeg), cy = std::cos(r.yaw * kDeg);
+    const float sr = std::sin(r.roll * kDeg), cr = std::cos(r.roll * kDeg);
+    M m;
+    m.x = {cp * cy, cp * sy, sp};
+    m.y = {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp};
+    m.z = {-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
+    return m;
+}
+
+// UE4 FMatrix::Rotator().
+inline Rot to_rot(const M& m) {
+    Rot r;
+    r.pitch = std::atan2(m.x.z, std::sqrt(m.x.x * m.x.x + m.x.y * m.x.y)) / kDeg;
+    r.yaw = std::atan2(m.x.y, m.x.x) / kDeg;
+    const M s = from_rot({r.pitch, r.yaw, 0});
+    r.roll = std::atan2(dot(m.z, s.y), dot(m.y, s.y)) / kDeg;
+    return r;
+}
+
+// Rotation angle between two orientations, degrees (0..180).
+inline float angle_between(const M& a, const M& b) {
+    const M d = mtm(a, b);
+    const float c = std::clamp((d.x.x + d.y.y + d.z.z - 1.f) * 0.5f, -1.f, 1.f);
+    return std::acos(c) / kDeg;
+}
+
+// Distance from a point to an axis-aligned box (origin, half extents); 0 inside.
+inline float box_dist(V p, V origin, V ext) {
+    const V d = sub(p, origin);
+    const V o{std::max(0.f, std::fabs(d.x) - ext.x), std::max(0.f, std::fabs(d.y) - ext.y), std::max(0.f, std::fabs(d.z) - ext.z)};
+    return len(o);
+}
+
+// Middle of the three half extents: the size the hand wraps around (bottle 3x3x12 -> 3, board 1x20x30 -> 20).
+inline float mid_extent(V ext) {
+    float a[3] = {std::fabs(ext.x), std::fabs(ext.y), std::fabs(ext.z)};
+    std::sort(a, a + 3);
+    return a[1];
+}
+
+struct Settings {
+    bool on = true;               // grab_on
+    float reach_cm = 10;          // grab_reach_cm: palm to the prop's bounds for a hand pick-up
+    float hold_cm = 8;            // grab_hold_cm: held prop's centre along the hand ray, plus size_k x its size
+    float size_k = 0.5f;          // grab_size_k
+    float tap_ms = 60;            // grab_tap_ms: how long the E taps are held
+    float aim_after_ms = 80;      // grab_aim_ms: look ray stays on the prop this long after the tap
+    float wait_ms = 400;          // grab_wait_ms: time for the game to start carrying after the tap
+    float curl_small = 0.95f, curl_large = 0.3f;   // grab_curl_small/large: finger curl for small / large props
+    float size_small = 1.5f, size_large = 12;      // grab_size_small/large: their sizes (cm, middle half extent)
+    bool pull = true;             // pull_on
+    float flick_dps = 300;        // pull_flick_dps: wrist turn speed that pulls
+    float flick_cms = 120;        // pull_flick_cms: hand speed towards the head that pulls
+    float arm_ms = 120;           // pull_arm_ms: ignore motion this long after the grip press
+    float pull_s = 0.45f;         // pull_time_s: flight time to the hand
+    bool far_carry = false;       // grab_far_carry: 1 = old far carry (the game's floating hold) when the pull is off
+    bool haptic = true;           // grab_haptic
+    float haptic_amp = 0.35f;     // grab_haptic_amp
+};
+
+enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Drop, Masked };
+inline const char* name(St s) {
+    switch (s) {
+        case St::Idle: return "idle"; case St::Pass: return "pass"; case St::Tap: return "tap"; case St::Wait: return "wait";
+        case St::Hold: return "hold"; case St::Armed: return "armed"; case St::Pull: return "pull"; case St::Drop: return "drop";
+        case St::Masked: return "masked";
+    }
+    return "?";
+}
+
+// One sample per tick, from GrabGlue.
+struct In {
+    double t = 0;            // ms
+    bool grip = false;       // the use hand's grip, physically (before any masking)
+    bool other_mask = false; // the grip was already kept from the game (holster, keypad finger)
+    bool layer = false;      // the other hand's grip (grip layer): plain E
+    bool blocked = false;    // no new hand pick-ups now (menu open, typing, menu pointer, computer view, no hand)
+    bool abort = false;      // stop and give everything back to the game (no pawn, focus lost, plugin disabled)
+    bool at_palm = false;       // at the press: a loose prop within reach of the palm
+    bool at_ray = false;        // at the press: the look target is a loose prop out of reach
+    bool target_ok = true;   // the near/far prop still exists
+    bool grabbing = false;   // mainPlayer_C.grabbing_component valid
+    float turn_dps = 0;      // hand rotation speed
+    float close_cms = 0;     // hand speed towards the head (+ = towards)
+};
+
+enum class Pose { None, Open, Grab };
+
+struct Out {
+    bool mask = false;        // keep the use grip from the key mapper this tick
+    bool e_down = false, e_up = false;
+    bool aim = false;         // aim the game's look ray at the target this tick
+    bool hold = false;        // write grabLen/rotation this tick (in the hand)
+    bool hold_begin = false;  // first hold tick: capture the prop's rotation relative to the hand
+    float pull = -1;          // 0..1 during the pull flight (eased), else -1
+    Pose pose = Pose::None;
+    float haptic = 0;         // amplitude, 0 = none
+    std::string event;        // log line, empty = none
+};
+
+class Machine {
+public:
+    Settings s;
+    St state() const { return st_; }
+    bool far_target() const { return far_; }   // the current target came from the look ray (pull) rather than the palm
+    bool e_is_down() const { return e_down_; }
+
+    Out step(const In& in) {
+        Out o;
+        const bool press = in.grip && !grip_was_;
+        grip_was_ = in.grip;
+
+        // an E tap in progress always completes, whatever else happens
+        auto tap_tick = [&]() {
+            if (!e_down_ && !e_sent_) { o.e_down = true; e_down_ = true; e_sent_ = true; tap_t_ = in.t; return; }
+            if (e_down_ && in.t - tap_t_ >= s.tap_ms) { o.e_up = true; e_down_ = false; }
+        };
+        auto go = [&](St n, const std::string& why) {
+            o.event = std::string("grab: ") + name(st_) + " -> " + name(n) + (why.empty() ? "" : " (" + why + ")");
+            st_ = n; t0_ = in.t; e_sent_ = false;
+        };
+
+        if (in.abort && st_ != St::Idle && st_ != St::Pass && st_ != St::Masked) {
+            if (e_down_) { o.e_up = true; e_down_ = false; }
+            go(in.grip ? St::Masked : St::Idle, "stopped");
+            o.mask = in.grip;
+            return o;
+        }
+
+        switch (st_) {
+        case St::Idle:
+            if (!press) break;
+            if (!s.on || in.blocked || in.abort || in.layer || in.other_mask || in.grabbing) { go(St::Pass, in.layer ? "grip layer: plain E" : (in.grabbing ? "already carrying: the game's E" : "")); break; }
+            if (in.at_palm) { far_ = false; go(St::Tap, "prop at the palm"); break; }
+            if (in.at_ray && s.pull) { far_ = true; go(St::Armed, "prop at the hand ray"); if (s.haptic) o.haptic = s.haptic_amp * 0.5f; break; }
+            if (in.at_ray && !s.far_carry) { go(St::Masked, "prop out of reach, pull off"); break; }
+            go(St::Pass, "");
+            break;
+        case St::Pass:
+            if (!in.grip) go(St::Idle, "");
+            break;
+        case St::Tap:
+            tap_tick();
+            o.aim = true;
+            if (!e_down_ && in.t - tap_t_ >= s.tap_ms + s.aim_after_ms) go(St::Wait, "");
+            break;
+        case St::Wait:
+            if (in.grabbing) {
+                if (far_) { go(St::Pull, "the game grabbed it"); o.pull = 0; if (s.haptic) o.haptic = s.haptic_amp; break; }
+                go(St::Hold, "the game grabbed it"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp;
+                break;
+            }
+            if (in.t - t0_ > s.wait_ms) go(in.grip ? St::Masked : St::Idle, "the game did not carry it");
+            break;
+        case St::Hold:
+            if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
+            if (!in.grip) { go(St::Drop, "grip released"); tap_tick(); break; }
+            o.hold = true;
+            break;
+        case St::Armed:
+            o.aim = true;
+            if (!in.grip) { go(St::Idle, "released before a pull"); break; }
+            if (!in.target_ok) { go(St::Masked, "target gone"); break; }
+            if (in.t - t0_ >= s.arm_ms && (in.turn_dps >= s.flick_dps || in.close_cms >= s.flick_cms)) {
+                char b[96]; snprintf(b, sizeof b, "pull: turn %.0f deg/s, towards you %.0f cm/s", in.turn_dps, in.close_cms);
+                go(St::Tap, b);
+                tap_tick();
+            }
+            break;
+        case St::Pull: {
+            if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
+            if (!in.grip) { go(St::Drop, "released in flight"); tap_tick(); break; }
+            const float a = std::clamp((float)((in.t - t0_) / (s.pull_s * 1000.0)), 0.f, 1.f);
+            if (a >= 1) { go(St::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            o.pull = 1 - (1 - a) * (1 - a);   // ease out
+            break;
+        }
+        case St::Drop:
+            tap_tick();
+            if (!e_down_ && e_sent_) go(in.grip ? St::Masked : St::Idle, "");
+            break;
+        case St::Masked:
+            if (!in.grip) go(St::Idle, "");
+            break;
+        }
+        // The key mapper must never see this grip go down while it is ours (an unmasked held grip reads as a new
+        // press there), so it stays hidden for the whole hold except when the game's plain E was chosen.
+        o.mask = in.grip && st_ != St::Pass && st_ != St::Idle;
+        if (st_ == St::Hold) o.pose = Pose::Grab;
+        else if (st_ == St::Pull) o.pose = Pose::Open;
+        return o;
+    }
+
+    // Finger curl for a held prop of this size (middle half extent, cm): small = closed fist, large = open.
+    float curl_for(float size_cm) const {
+        if (s.size_large <= s.size_small) return s.curl_small;
+        const float a = std::clamp((size_cm - s.size_small) / (s.size_large - s.size_small), 0.f, 1.f);
+        return s.curl_small + (s.curl_large - s.curl_small) * a;
+    }
+    // grabLen while held: along the hand ray to the prop's centre.
+    float hold_len(float size_cm) const { return std::max(1.f, s.hold_cm + s.size_k * size_cm); }
+
+private:
+    St st_ = St::Idle;
+    double t0_ = 0, tap_t_ = 0;
+    bool grip_was_ = false, e_down_ = false, e_sent_ = false, far_ = false;
+};
+
+}  // namespace grab

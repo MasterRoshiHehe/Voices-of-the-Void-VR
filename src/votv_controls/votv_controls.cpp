@@ -27,6 +27,7 @@
 #include "menu_panel.hpp"
 #include "head_pose.hpp"
 #include "settings_rows.hpp"
+#include "grab_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -85,6 +86,12 @@ public:
         mapper_.sink.wheel = [this](int n, const std::string& why) { send_wheel(n, why); };
         mapper_.sink.mouse_move = [this](float dx, float dy) { send_mouse_move(dx, dy); };
         mapper_.sink.recenter = [this]() { API::VR::recenter_view(); event("recenter"); };
+        grab_.event = [this](const std::string& e) { event(e); };
+        grab_.use_key = [this](bool down) {   // hand pickup's E taps: the key bound to the game's "use"
+            auto it = mapper_.bindings.find("use");
+            send_key(it == mapper_.bindings.end() ? std::string("E") : it->second, down, "hand pickup");
+        };
+        grab_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
             if (snap_turn_) API::VR::set_mod_value("VR_SnapTurn", !on);
@@ -137,6 +144,8 @@ public:
         }
         const bool driving = driver_active(t, p);
         if (driving) pad_t = t;
+        const uint16_t raw_buttons = p.buttons;   // physical buttons, before any mod keeps one from the game
+        const int use_side = mapper_.s.left_handed ? 0 : 1;
 
         std::string block;
         if (!mapper_.s.enabled) block = "disabled";
@@ -145,6 +154,7 @@ public:
         else if (t - pad_t > 500) block = "no_pad";
         if (!block.empty()) {
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
+            grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
@@ -152,6 +162,9 @@ public:
         mask_for_pointer(p);
         holster_input(p);
         mask_grip_near_keypad(p);
+        // hand pickup / pull (grab_game.hpp): no new pick-ups while the menu, typing, the menu pointer or a
+        // computer view has the hands
+        grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
@@ -662,6 +675,7 @@ private:
     bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
+    grabgame::GrabGlue grab_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -824,6 +838,29 @@ private:
         hs.type_press_ms = num("typing_press_ms", hs.type_press_ms);
         hs.type_speed = num("typing_speed", hs.type_speed);
         typing_log_ = num("typing_log", 0) != 0;
+        {   // hand pickup + pull (grab.hpp Settings)
+            auto& g = grab_.m.s;
+            g.on = num("grab_on", 1) != 0;
+            g.reach_cm = std::clamp(num("grab_reach_cm", g.reach_cm), 1.f, 60.f);
+            g.hold_cm = num("grab_hold_cm", g.hold_cm);
+            g.size_k = num("grab_size_k", g.size_k);
+            g.tap_ms = std::clamp(num("grab_tap_ms", g.tap_ms), 20.f, 500.f);
+            g.aim_after_ms = std::clamp(num("grab_aim_ms", g.aim_after_ms), 0.f, 1000.f);
+            g.wait_ms = std::clamp(num("grab_wait_ms", g.wait_ms), 50.f, 3000.f);
+            g.curl_small = num("grab_curl_small", g.curl_small);
+            g.curl_large = num("grab_curl_large", g.curl_large);
+            g.size_small = num("grab_size_small", g.size_small);
+            g.size_large = num("grab_size_large", g.size_large);
+            g.far_carry = num("grab_far_carry", 0) != 0;
+            g.haptic = num("grab_haptic", 1) != 0;
+            g.haptic_amp = num("grab_haptic_amp", g.haptic_amp);
+            g.pull = num("pull_on", 1) != 0;
+            g.flick_dps = num("pull_flick_dps", g.flick_dps);
+            g.flick_cms = num("pull_flick_cms", g.flick_cms);
+            g.arm_ms = num("pull_arm_ms", g.arm_ms);
+            g.pull_s = std::clamp(num("pull_time_s", g.pull_s), 0.05f, 3.f);
+            grab_.log_probe = num("grab_log", 1) != 0;
+        }
         touch_on_ = num("touch_on", 1) != 0;
         touch_block_use_ = num("touch_block_use", 1) != 0;
         touch_block_aim_ = num("touch_block_aim", 1) != 0;

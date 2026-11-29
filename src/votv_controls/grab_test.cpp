@@ -1,0 +1,182 @@
+// Offline test for grab.hpp (hand pickup + Alyx pull state machine and math).
+#include "grab.hpp"
+#include <cstdio>
+#include <cstdlib>
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
+
+using namespace grab;
+
+static bool near_eq(float a, float b, float e = 0.05f) { return std::fabs(a - b) <= e; }
+
+struct Run {
+    Machine m;
+    double t = 0;
+    int downs = 0, ups = 0;
+    bool e_held = false;
+    Out last;
+    Out tick(In in, double dt = 11) {
+        t += dt; in.t = t;
+        last = m.step(in);
+        if (last.e_down) { ++downs; CHECK(!e_held); e_held = true; }
+        if (last.e_up) { ++ups; CHECK(e_held); e_held = false; }
+        return last;
+    }
+};
+
+int main() {
+    // rotator <-> matrix round trip, UE conventions
+    {
+        const Rot rs[] = {{0, 0, 0}, {30, 45, 10}, {-60, 170, -80}, {10, -120, 175}, {89, 20, 0}};
+        for (auto r : rs) {
+            const Rot b = to_rot(from_rot(r));
+            CHECK(angle_between(from_rot(r), from_rot(b)) < 0.05f);
+        }
+        const M yaw90 = from_rot({0, 90, 0});
+        CHECK(near_eq(yaw90.x.y, 1) && near_eq(yaw90.x.x, 0));            // forward turns to +Y
+        const M pitch90 = from_rot({90, 0, 0});
+        CHECK(near_eq(pitch90.x.z, 1));                                    // positive pitch looks up
+        const M roll90 = from_rot({0, 0, 90});
+        CHECK(near_eq(roll90.y.z, -1));                                    // UE roll: Y axis goes down (matches FRotationMatrix)
+        // relative rotation: obj = hand * rel, after the hand turns the prop turns with it
+        const M hand = from_rot({10, 20, 30}), obj = from_rot({-5, 100, 0});
+        const M rel = mtm(hand, obj);
+        CHECK(angle_between(mm(hand, rel), obj) < 0.05f);
+        const M hand2 = from_rot({40, 20, 30});
+        CHECK(near_eq(angle_between(mm(hand2, rel), obj), angle_between(hand2, hand), 0.1f));
+    }
+    // geometry helpers
+    {
+        CHECK(near_eq(box_dist({0, 0, 0}, {0, 0, 0}, {5, 5, 5}), 0));
+        CHECK(near_eq(box_dist({10, 0, 0}, {0, 0, 0}, {5, 5, 5}), 5));
+        CHECK(near_eq(box_dist({8, 9, 0}, {0, 0, 0}, {5, 5, 5}), 5));
+        CHECK(near_eq(mid_extent({3, 12, 3}), 3));
+        CHECK(near_eq(mid_extent({20, 1, 30}), 20));
+        Machine m;
+        CHECK(near_eq(m.curl_for(1), m.s.curl_small));
+        CHECK(near_eq(m.curl_for(50), m.s.curl_large));
+        CHECK(m.curl_for(5) < m.s.curl_small && m.curl_for(5) > m.s.curl_large);
+        CHECK(m.hold_len(0) >= 1);
+    }
+    // near pick-up: press at a prop -> mask, aim, tap E, game grabs -> hold; release -> E tap (drop) -> idle
+    {
+        Run r;
+        In in; in.grip = true; in.at_palm = true;
+        Out o = r.tick(in);
+        CHECK(o.mask); CHECK(r.m.state() == St::Tap); CHECK(!o.e_down);
+        in.at_palm = false;
+        o = r.tick(in); CHECK(o.e_down && o.aim && o.mask);
+        for (int i = 0; i < 20; ++i) r.tick(in);
+        CHECK(r.downs == 1 && r.ups == 1);
+        CHECK(r.m.state() == St::Wait);
+        in.grabbing = true;
+        o = r.tick(in); CHECK(r.m.state() == St::Hold && o.hold_begin && o.hold && o.pose == Pose::Grab && o.mask);
+        o = r.tick(in); CHECK(o.hold && !o.hold_begin);
+        in.grip = false;
+        o = r.tick(in); CHECK(r.m.state() == St::Drop && o.e_down);
+        for (int i = 0; i < 10; ++i) r.tick(in);
+        CHECK(r.downs == 2 && r.ups == 2 && !r.e_held);
+        CHECK(r.m.state() == St::Idle);
+    }
+    // near press but the game doesn't carry it (collected / used): masked until release, no extra E
+    {
+        Run r; In in; in.grip = true; in.at_palm = true;
+        for (int i = 0; i < 60; ++i) { r.tick(in); in.at_palm = false; }
+        CHECK(r.m.state() == St::Masked); CHECK(r.downs == 1 && r.ups == 1);
+        CHECK(r.last.mask);
+        in.grip = false; r.tick(in); CHECK(r.m.state() == St::Idle); CHECK(!r.last.mask);
+    }
+    // anything else is the game's E: never masked, the mapper sees the grip
+    {
+        Run r; In in; in.grip = true;
+        Out o = r.tick(in); CHECK(!o.mask && r.m.state() == St::Pass);
+        for (int i = 0; i < 5; ++i) { o = r.tick(in); CHECK(!o.mask); }
+        in.grip = false; r.tick(in); CHECK(r.m.state() == St::Idle);
+        CHECK(r.downs == 0);
+    }
+    // grip layer, keypad finger, already carrying, off: plain E
+    {
+        In base; base.grip = true; base.at_palm = true;
+        In a = base; a.layer = true;
+        In b = base; b.other_mask = true;
+        In c = base; c.grabbing = true;
+        In d = base; d.blocked = true;
+        for (In in : {a, b, c, d}) { Run r; Out o = r.tick(in); CHECK(!o.mask && r.m.state() == St::Pass); }
+        Run r; r.m.s.on = false; Out o = r.tick(base); CHECK(!o.mask && r.m.state() == St::Pass);
+    }
+    // far prop: armed (no E), released without a flick -> nothing sent
+    {
+        Run r; In in; in.grip = true; in.at_ray = true;
+        Out o = r.tick(in); CHECK(r.m.state() == St::Armed && o.mask && o.haptic > 0);
+        in.at_ray = false;
+        for (int i = 0; i < 30; ++i) { o = r.tick(in); CHECK(o.aim && o.mask); }
+        in.grip = false; r.tick(in); CHECK(r.m.state() == St::Idle && r.downs == 0);
+    }
+    // flick right after the press is ignored (arm_ms), a later one pulls; flight eases to 1; caught -> hold
+    {
+        Run r; In in; in.grip = true; in.at_ray = true;
+        r.tick(in); in.at_ray = false;
+        in.turn_dps = 1000; r.tick(in); CHECK(r.m.state() == St::Armed);
+        in.turn_dps = 0; for (int i = 0; i < 15; ++i) r.tick(in);
+        in.turn_dps = 400; Out o = r.tick(in); CHECK(r.m.state() == St::Tap && o.e_down && o.aim);
+        in.turn_dps = 0;
+        for (int i = 0; i < 20; ++i) r.tick(in);
+        CHECK(r.m.state() == St::Wait && r.ups == 1);
+        in.grabbing = true;
+        o = r.tick(in); CHECK(r.m.state() == St::Pull && o.pull == 0);
+        float last = 0;
+        for (int i = 0; i < 80 && r.m.state() == St::Pull; ++i) {
+            o = r.tick(in);
+            if (r.m.state() == St::Pull) { CHECK(o.pull >= last && o.pull <= 1); CHECK(o.pose == Pose::Open); last = o.pull; }
+        }
+        CHECK(r.m.state() == St::Hold); CHECK(r.last.hold_begin);
+        in.grip = false; for (int i = 0; i < 10; ++i) r.tick(in);
+        CHECK(r.m.state() == St::Idle && r.downs == 2 && r.ups == 2);
+    }
+    // pull towards you also pulls; release in flight drops (E) so it keeps flying
+    {
+        Run r; In in; in.grip = true; in.at_ray = true;
+        r.tick(in); in.at_ray = false;
+        for (int i = 0; i < 15; ++i) r.tick(in);
+        in.close_cms = 200; r.tick(in); in.close_cms = 0;
+        CHECK(r.m.state() == St::Tap);
+        for (int i = 0; i < 20; ++i) r.tick(in);
+        in.grabbing = true; r.tick(in); CHECK(r.m.state() == St::Pull);
+        r.tick(in);
+        in.grip = false; Out o = r.tick(in); CHECK(r.m.state() == St::Drop && o.e_down);
+        for (int i = 0; i < 10; ++i) r.tick(in);
+        CHECK(r.m.state() == St::Idle && !r.e_held);
+    }
+    // pull off: far prop does nothing (no old floating carry) unless far_carry
+    {
+        Run r; r.m.s.pull = false; In in; in.grip = true; in.at_ray = true;
+        Out o = r.tick(in); CHECK(r.m.state() == St::Masked && o.mask);
+        Run q; q.m.s.pull = false; q.m.s.far_carry = true;
+        o = q.tick(in); CHECK(q.m.state() == St::Pass && !o.mask);
+    }
+    // abort mid-tap releases E
+    {
+        Run r; In in; in.grip = true; in.at_palm = true;
+        r.tick(in); in.at_palm = false; r.tick(in); CHECK(r.e_held);
+        in.abort = true; Out o = r.tick(in); CHECK(o.e_up && !r.e_held && r.m.state() == St::Masked);
+    }
+    // the game drops it (throw with the trigger, B, inventory): masked until the grip is let go, no E
+    {
+        Run r; In in; in.grip = true; in.at_palm = true;
+        r.tick(in); in.at_palm = false;
+        for (int i = 0; i < 20; ++i) r.tick(in);
+        in.grabbing = true; r.tick(in); CHECK(r.m.state() == St::Hold);
+        in.grabbing = false; r.tick(in); CHECK(r.m.state() == St::Masked && r.last.mask);
+        in.grip = false; r.tick(in); CHECK(r.m.state() == St::Idle && r.downs == 1);
+    }
+    // a target that vanishes while armed
+    {
+        Run r; In in; in.grip = true; in.at_ray = true;
+        r.tick(in); in.at_ray = false; in.target_ok = false; r.tick(in);
+        CHECK(r.m.state() == St::Masked);
+    }
+    if (fails) { std::printf("grab_test: %d failure(s)\n", fails); return 1; }
+    std::printf("grab_test: all passed\n");
+    return 0;
+}

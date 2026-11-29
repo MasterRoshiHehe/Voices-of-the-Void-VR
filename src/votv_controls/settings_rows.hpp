@@ -45,6 +45,7 @@ inline void build_rows(Menu& m) {
     link("main", "Game HUD and pause menu", "hud", "Where the game's flat HUD and pause menu sit in front of you (UEVR UI screen).");
     link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
+    link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
     link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
     link("main", "Turning and moving", "turn", "Smooth or snap turning, turn speed, running.");
@@ -226,6 +227,33 @@ inline void build_rows(Menu& m) {
     num("typing_fingers", "Press time", "typing_press_ms", 120, 40, 400, 10, "%.0f ms", "How long a finger stays down per key press.");
     num("typing_fingers", "Hand slide", "typing_follow", 1, 0, 1, 0.05f, "%.0f %%", "How far a hand slides towards a key away from the home row. 100 %: the finger lands on the key.", 100);
     tog("typing_fingers", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
+
+    // ---- hand pickup + pull mod (grab.hpp / grab_game.hpp, votv_hand_aim.lua look-ray lock)
+    page("grab", "Hand pickup", "main");
+    tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
+    num("grab", "Reach", "grab_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your palm must be to an object for the grip to pick it up. More grabs from further away.");
+    num("grab", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
+    num("grab", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
+    link("grab", "Pull far objects", "grab_pull", "Point at an object, hold grip and flick your wrist: it flies to your hand.");
+    link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
+    tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
+    pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
+    tog("grab", "Old far carry", "grab_far_carry", 0, "Only with Pull off: On lets grip carry far objects floating in front of you as in the flat game.");
+    { Row& r = num("grab", "Key tap length", "grab_tap_ms", 60, 20, 300, 10, "%.0f ms", "How long the mod holds the game's use key for a pick-up or drop."); r.dev = true; }
+    { Row& r = tog("grab", "Log grabs", "grab_log", 1, "Writes what the grip found to the log (for bug reports)."); r.dev = true; }
+
+    page("grab_pull", "Pull far objects", "grab");
+    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while pointing at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
+    num("grab_pull", "Flick speed", "pull_flick_dps", 300, 100, 1200, 25, "%.0f deg/s", "How fast you must turn your wrist to pull. Less pulls with a gentler flick.");
+    num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");
+    num("grab_pull", "Lock delay", "pull_arm_ms", 120, 0, 1000, 10, "%.0f ms", "Hand movement this soon after the grip press is ignored, so the press itself can't pull.");
+    num("grab_pull", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
+
+    page("grab_pose", "Grab poses", "grab");
+    pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");
+    pct("grab_pose", "Big object curl", "grab_curl_large", 0.3f, "How far the fingers close around a big object (a box). Less opens the hand more.");
+    num("grab_pose", "Small size", "grab_size_small", 1.5f, 0.5f, 10, 0.5f, "%.1f cm", "Objects this thick or thinner get the small curl (half-size of the object's middle side).");
+    num("grab_pose", "Big size", "grab_size_large", 12, 3, 50, 1, "%.0f cm", "Objects this thick or bigger get the big curl; sizes between blend.");
 
     // ---- marks mod (votv_marks.dll, its own file scripts\votv_marks.txt)
     page("marks", "Marks", "main");

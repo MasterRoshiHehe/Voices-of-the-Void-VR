@@ -25,4 +25,6 @@ if (-not $NoTest) {
     if ($LASTEXITCODE -ne 0) { throw 'typing_test failed' }
     & (Join-Path $out 'head_pose_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'head_pose_test failed' }
+    & (Join-Path $out 'grab_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'grab_test failed' }
 }

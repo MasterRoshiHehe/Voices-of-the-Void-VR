@@ -80,6 +80,24 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-29 Claude (hand-pickup thread): hand pickup + Alyx-style pull (feature/hand-pickup), not run in game
+
+- Changed: new `src/votv_controls/grab.hpp` (state machine + rotator math, `grab_test`), `grab_game.hpp` (game side), hooks in
+  `votv_controls.cpp`; `hand_mesh.hpp` pose override + palm point; `votv_hand_aim.lua` look-ray lock (`votv_aim` event);
+  menu page Hand pickup (+ Pull far objects, Grab poses); `grab_*`/`pull_*` keys in votv_controls.txt.
+- How (game's own path, dumps mainPlayer.txt): E released on a physics prop = playerGrabbed_pre/useAction/pickupObject/
+  playerGrabbed; E pressed while carrying = dropGrabObject. The mod taps E with the look ray locked on the prop, then while
+  held writes grabLen (along the hand ray) and grabrot/grabTargetRotation (turns with the wrist). Props only if the game
+  would take them: prop_C, simulating, not propData.heavy / ignoreInteractions.
+- Controls: right grip on a loose prop = hold, release = drop/throw. Grip while pointing at a far prop = lock; wrist flick
+  (pull_flick_dps 300) or pull back (pull_flick_cms 120) = it flies to the hand (pull_time_s 0.45), still gripping = caught.
+  Everything else (doors, buttons, heavy props, left grip + right grip) = the game's E as before.
+- Interfaces: Lua event `votv_aim` ("sx sy sz tx ty tz" | "hand tx ty tz" | "off"); HandMeshes::set_override/palm_world.
+- Issues/flags: while a prop is in the hand, wrist rotation replaces the stick rotate (left grip + right stick) and the
+  stick up/down hold distance; hold-E action menu on loose props needs left grip + right grip; far props no longer float
+  (old carry: grab_far_carry=1 with pull off). Unknown until tested: whether a held prop collides with the player capsule.
+- Next: user test via Play-VOTV-VR.bat; tune grab_hold_cm/reach; equip-on-catch into holsters needs the holster slots.
+
 ### 2026-11-29 Claude (inventory-pointer thread): menu laser also drives the inventory on UEVR's UI layer (not run in game)
 
 - Classes checked: `umg/test/ui_FreeLayoutInventory` (player and container inventory: `begin()` SetVisibility(Visible) + `bShowMouseCursor = true` + `SetInputMode_UIOnlyEx`; `end()` Collapsed + false + GameOnly; input via its own `OnMouseButtonDown/Up` (LMB `clickOn`/`clickOff`, custom drag with `beginDrag`/`endDrag`/`dropDragged` from mouse moves while held, not UMG drag-drop), `OnMouseButtonDoubleClick` (`doubleClickAction`), RMB (`dragRMB`), `OnMouseWheel` (`scroll`), `OnKeyDown` (inventory key / Escape close, Alt = merge)), `umg/interfaces/ui_playerInventory` (older, button clicks), `uicomp_playerInvSlot`, `uicomp_playerInvContainerSlot`, `umg/test/inventoryComponent`.
