@@ -53,6 +53,32 @@ int main() {
     // Pointing backwards: no hit.
     check(!hit_screen(*s, head, {0, 0, 1}).has_value(), "ray pointing away: no hit");
 
+    // UEVR-fixed quad (UI_Distance 2, UI_Size 2, 2560x1440): independent of the head pose.
+    {
+        ScreenModel u;  // defaults = UEVR's 2 / 2 / 16:9, no offsets
+        auto f = place_screen_fixed(u);
+        check(near(f.center.z, -2.f) && near(f.center.x, 0.f) && near(f.height, 1.125f), "fixed quad: centre (0,0,-2), 2 x 1.125 m");
+        auto fh = hit_screen(f, {0, 0, 0}, {0, 0, -1});
+        check(fh && near(fh->u, 0.5f) && near(fh->v, 0.5f), "fixed quad: forward ray from origin hits centre");
+        // Run 2026-11-29 17:19: head at activation (0,-0.04,-0.11), forward (-0.12,0.03,-0.99). The old pinned
+        // model centred its quad on that yaw; UEVR's quad stays at -Z. Same ray, ~0.06 u apart (~150 px).
+        Vec3 o{0.2f, -0.3f, -0.3f}, d = normalize(Vec3{-0.1f, 0.15f, -1.f});
+        auto a = hit_screen(f, o, d);
+        float yaw = std::atan2(0.12f, 0.99f) * 180.f / 3.14159265f;  // head turned left
+        auto pinned = place_screen({0, -0.04f, -0.11f}, yaw_quat(yaw), u);
+        auto b = hit_screen(*pinned, o, d);
+        check(a && b && std::fabs(a->u - b->u) > 0.04f, "fixed vs head-pinned quad differ for a 7 deg head yaw");
+        u.offset_up = 0.1f;
+        auto fu = place_screen_fixed(u);
+        auto fuh = hit_screen(fu, {0, 0.1f, 0}, {0, 0, -1});
+        check(fuh && near(fuh->v, 0.5f), "fixed quad: UI_Y_Offset raises the centre");
+        float tu = 0.6f, tv = 0.4f;
+        trim_uv(tu, tv, 0, 0, 1);
+        check(near(tu, 0.6f) && near(tv, 0.4f), "trim 0/0/1 is identity");
+        trim_uv(tu, tv, 0.01f, -0.02f, 0.5f);
+        check(near(tu, 0.56f) && near(tv, 0.43f), "trim scales about the centre then offsets");
+    }
+
     // Head yawed 90 deg left (+Y rotation turns -Z toward -X): screen follows yaw.
     s = place_screen(head, yaw_quat(90), m);
     check(s && near(s->center.x, -2.f) && near(s->center.z, 0.f), "yaw 90: screen moves to -X");

@@ -66,6 +66,27 @@ inline std::optional<Screen> place_screen(Vec3 head_pos, Quat head_rot, const Sc
     return s;
 }
 
+// UEVR's own UI quad with UI_FollowView=false (the menu script forces it): world-fixed in UEVR's pose space,
+// i.e. relative to the standing origin and rotation offset that get_pose already applies (head poses at
+// activation log as ~(0,0,0), 2026-11-29). Centre (UI_X_Offset, UI_Y_Offset, -UI_Distance), facing +Z,
+// UI_Size wide, UI_Size / (ui_width / ui_height) high. Unlike place_screen, it ignores the head pose.
+inline Screen place_screen_fixed(const ScreenModel& m) {
+    Screen s;
+    s.right = {1, 0, 0};
+    s.up = {0, 1, 0};
+    s.normal = {0, 0, 1};
+    s.center = {m.offset_right, m.offset_up, -m.distance};
+    s.width = m.width;
+    s.height = m.width / m.aspect;
+    return s;
+}
+
+// Live fallback trim (ptr_offset_x/y in UV units, ptr_scale around the centre); 0/0/1 = no change.
+inline void trim_uv(float& u, float& v, float off_x, float off_y, float scale) {
+    u = 0.5f + (u - 0.5f) * scale + off_x;
+    v = 0.5f + (v - 0.5f) * scale + off_y;
+}
+
 struct Hit { float u = 0, v = 0; float t = 0; bool on_screen = false; };
 
 // Ray from the controller (origin, unit direction) against the screen. u,v in 0..1 (0,0 = top-left).

@@ -124,7 +124,10 @@ struct Settings {
     bool dot_umg = true;          // tell the menu Lua script to draw its green UMG dot at the mouse
     bool calibrate = false;       // ptr_calibrate=1: trigger records the 4 screen corners, no clicks
     bool click = true;            // ptr_click=0: never click (pointing only)
+    bool uevr_screen = true;      // ptr_screen_uevr=1: quad = UEVR's own UI quad (UI_Distance/Size/X/Y_Offset, read live); 0 = ptr_screen_* model
     bool follow_yaw = false;      // ptr_screen_follow_yaw=1: screen model follows head yaw (old model); 0 = pinned at activation
+    float off_x = 0, off_y = 0;   // ptr_offset_x/y: UV trim (fraction of the screen), fallback only
+    float scale = 1;              // ptr_scale: UV scale about the centre, fallback only
     float smooth = 0.35f;         // ptr_smooth: low-pass factor per tick (1 = no smoothing)
     int deadzone_px = 1;          // ptr_deadzone_px: don't move the cursor for smaller changes
     double mouse_pause_ms = 500;  // ptr_mouse_pause_ms: pause after the real mouse moved
@@ -146,6 +149,7 @@ public:
             settings_t_ = t;
             load_settings(false);
             API::get()->dispatch_lua_event("votv_ptr", s_.dot_umg ? "umg_dot=1" : "umg_dot=0");  // menu script's UMG dot switch
+            read_uevr_screen();
         }
 
         std::string why;
@@ -170,6 +174,10 @@ public:
                 votv::Quat hq{hp.rotation.x, hp.rotation.y, hp.rotation.z, hp.rotation.w};
                 auto f = votv::forward_of(hq);
                 log("  hmd pos (%.2f %.2f %.2f) forward (%.2f %.2f %.2f)", hp.position.x, hp.position.y, hp.position.z, f.x, f.y, f.z);
+                auto so = API::VR::get_standing_origin();
+                auto ro = API::VR::get_rotation_offset();
+                log("  uevr standing origin (%.2f %.2f %.2f) rotation offset (%.3f %.3f %.3f %.3f); screen source %s", so.x, so.y, so.z,
+                    ro.x, ro.y, ro.z, ro.w, s_.uevr_screen ? (uevr_follow_ ? "UEVR, UI_FollowView=true (yaw-follow model)" : "UEVR fixed quad") : "ptr_screen_* model");
             }
         }
         if (!active) { dot_visible_ = false; return; }
@@ -183,9 +191,17 @@ public:
         votv::Vec3 origin{ap.position.x, ap.position.y, ap.position.z};
         votv::Quat aq{ap.rotation.x, ap.rotation.y, ap.rotation.z, ap.rotation.w};
         // Pinned (default): the head pose captured at activation, matching the menu script's world-fixed quad.
-        auto screen = votv::place_screen(s_.follow_yaw ? head : pin_head_, s_.follow_yaw ? hq : pin_rot_, s_.screen);
+        // Default: UEVR's own quad (world-fixed with UI_FollowView=false, which the menu script forces).
+        std::optional<votv::Screen> screen;
+        if (s_.uevr_screen && !uevr_follow_) screen = votv::place_screen_fixed(uevr_m_);
+        else if (s_.uevr_screen) screen = votv::place_screen(head, hq, uevr_m_);  // shortcut: follow-view modelled yaw-only, only if the menu pin is off
+        else screen = votv::place_screen(s_.follow_yaw ? head : pin_head_, s_.follow_yaw ? hq : pin_rot_, s_.screen);
         std::optional<votv::Hit> hit;
         if (screen) hit = votv::hit_screen(*screen, origin, votv::forward_of(aq));
+        if (hit) {
+            votv::trim_uv(hit->u, hit->v, s_.off_x, s_.off_y, s_.scale);
+            hit->on_screen = hit->u >= 0 && hit->u <= 1 && hit->v >= 0 && hit->v <= 1;
+        }
 
         HWND hwnd = game_hwnd();
         RECT rc{};
@@ -215,14 +231,17 @@ public:
                 send_abs_move(pt);
                 last_pt_ = pt;
             }
-            if (s_.trace_hits && t - hit_log_t_ > 2000) {
+            if (s_.trace_hits && t - hit_log_t_ > 1000) {
                 hit_log_t_ = t;
-                log("hit u %.3f v %.3f -> client %ld,%ld of %dx%d (ray %.2f m)", hit->u, hit->v,
-                    (long)std::lround(hit->u * (cw - 1)), (long)std::lround(hit->v * (ch - 1)), cw, ch, hit->t);
+                auto gp = API::VR::get_grip_pose(idx);
+                log("hit u %.3f v %.3f -> client %ld,%ld of %ldx%ld (dpi-aware), screen %.2f x %.3f m at %.2f m (%s), ray %.2f m, aim-grip (%.3f %.3f %.3f) m",
+                    hit->u, hit->v, last_client_.x, last_client_.y, prc.right - prc.left, prc.bottom - prc.top, screen->width, screen->height,
+                    -screen->center.z, s_.uevr_screen ? "uevr" : "model", hit->t,
+                    ap.position.x - gp.position.x, ap.position.y - gp.position.y, ap.position.z - gp.position.z);
             }
         } else {
             dot_visible_ = false;
-            if (s_.trace_hits && t - hit_log_t_ > 2000) {
+            if (s_.trace_hits && t - hit_log_t_ > 1000) {
                 hit_log_t_ = t;
                 if (hit) log("off screen: u %.3f v %.3f", hit->u, hit->v); else log("no hit (pointing away)");
             }
@@ -390,6 +409,27 @@ private:
         last_pt_ = {-100000, -100000};
     }
 
+    // UEVR's UI quad parameters, re-read every second (changes in UEVR's menu apply live).
+    void read_uevr_screen() {
+        votv::ScreenModel m;
+        auto g = [](const char* k, float& v) { try { auto s = API::VR::get_mod_value<std::string>(k); if (!s.empty()) v = std::stof(s); } catch (...) {} };
+        g("UI_Distance", m.distance);
+        g("UI_Size", m.width);
+        g("UI_X_Offset", m.offset_right);
+        g("UI_Y_Offset", m.offset_up);
+        const auto uw = API::VR::get_ui_width(), uh = API::VR::get_ui_height();
+        if (uw > 0 && uh > 0) m.aspect = (float)uw / (float)uh;
+        bool follow = false;
+        try { follow = API::VR::get_mod_value<bool>("UI_FollowView"); } catch (...) {}
+        if (m.distance != uevr_m_.distance || m.width != uevr_m_.width || m.aspect != uevr_m_.aspect ||
+            m.offset_right != uevr_m_.offset_right || m.offset_up != uevr_m_.offset_up || follow != uevr_follow_ || !uevr_logged_)
+            log("uevr screen: UI_Distance %.2f UI_Size %.2f (height %.3f, ui %ux%u) UI_X_Offset %.2f UI_Y_Offset %.2f UI_FollowView %d",
+                m.distance, m.width, m.width / m.aspect, uw, uh, m.offset_right, m.offset_up, (int)follow);
+        uevr_logged_ = true;
+        uevr_m_ = m;
+        uevr_follow_ = follow;
+    }
+
     void record_corner(votv::Vec3 head, votv::Quat hq, votv::Vec3 origin, votv::Vec3 dir) {
         static const char* names[4] = {"top-left", "top-right", "bottom-right", "bottom-left"};
         auto l = votv::ray_on_plane_local(head, hq, origin, dir, s_.screen.distance);
@@ -418,7 +458,7 @@ private:
         std::stringstream out;
         std::string line;
         static const char* keys[] = {"ptr_screen_distance_m", "ptr_screen_width_m", "ptr_screen_aspect", "ptr_screen_offset_right_m",
-                                     "ptr_screen_offset_up_m", "ptr_calibrate"};
+                                     "ptr_screen_offset_up_m", "ptr_calibrate", "ptr_screen_uevr"};
         while (std::getline(in, line)) {
             bool drop = false;
             for (auto k : keys) if (line.rfind(k, 0) == 0) drop = true;
@@ -426,7 +466,7 @@ private:
         }
         in.close();
         char buf[512];
-        snprintf(buf, sizeof(buf), "ptr_screen_distance_m=%.3f\nptr_screen_width_m=%.3f\nptr_screen_aspect=%.4f\nptr_screen_offset_right_m=%.3f\nptr_screen_offset_up_m=%.3f\nptr_calibrate=0\n",
+        snprintf(buf, sizeof(buf), "ptr_screen_distance_m=%.3f\nptr_screen_width_m=%.3f\nptr_screen_aspect=%.4f\nptr_screen_offset_right_m=%.3f\nptr_screen_offset_up_m=%.3f\nptr_calibrate=0\nptr_screen_uevr=0\n",
                  m.distance, m.width, m.aspect, m.offset_right, m.offset_up);
         out << "# calibrated " << buf;
         std::ofstream o(p, std::ios::trunc);
@@ -471,6 +511,11 @@ private:
         b("ptr_click", n.click);
         b("ptr_dot_framework", n.dot_framework);
         b("ptr_screen_follow_yaw", n.follow_yaw);
+        b("ptr_screen_uevr", n.uevr_screen);
+        f("ptr_offset_x", n.off_x);
+        f("ptr_offset_y", n.off_y);
+        f("ptr_scale", n.scale);
+        if (n.calibrate) n.uevr_screen = false;  // calibration fits (and then uses) the ptr_screen_* model
         f("ptr_smooth", n.smooth);
         i("ptr_deadzone_px", n.deadzone_px);
         d("ptr_mouse_pause_ms", n.mouse_pause_ms);
@@ -480,8 +525,8 @@ private:
         n.left_handed = lh != ckv.end() && (lh->second == "1" || lh->second == "true");
         if (n.calibrate && !s_.calibrate) { calib_n_ = 0; log("calibration: started; point at the screen's top-left corner and pull the trigger"); }
         s_ = n;
-        log("settings: enabled=%d calibrate=%d click=%d distance=%.2f width=%.2f aspect=%.3f up=%.2f right=%.2f dot=%d left_handed=%d (%s)",
-            (int)n.enabled, (int)n.calibrate, (int)n.click, n.screen.distance, n.screen.width, n.screen.aspect, n.screen.offset_up, n.screen.offset_right,
+        log("settings: uevr_screen=%d trim %.3f,%.3f x%.3f enabled=%d calibrate=%d click=%d distance=%.2f width=%.2f aspect=%.3f up=%.2f right=%.2f dot=%d left_handed=%d (%s)",
+            (int)n.uevr_screen, n.off_x, n.off_y, n.scale, (int)n.enabled, (int)n.calibrate, (int)n.click, n.screen.distance, n.screen.width, n.screen.aspect, n.screen.offset_up, n.screen.offset_right,
             n.dot_px, (int)n.left_handed, kv.empty() ? "defaults, no votv_pointer.txt" : "votv_pointer.txt");
     }
 
@@ -511,6 +556,8 @@ private:
     POINT last_client_{0, 0};
     votv::Vec3 pin_head_{};
     votv::Quat pin_rot_{};
+    votv::ScreenModel uevr_m_;
+    bool uevr_follow_ = false, uevr_logged_ = false;
     votv::Smoother smoother_;
     votv::MouseGuard guard_;
     double mouse_log_t_ = 0;
