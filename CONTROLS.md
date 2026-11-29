@@ -273,8 +273,7 @@ Keyboard stays for hotbar 1-0, quicksave and the in-game computers. Live switche
 
 ## In-headset settings menu (2026-11-29, feature/vr-settings-menu)
 
-- **Open:** hold **B** (right controller) for `vrmenu_hold_ms` (500 ms). A shorter B press is still the game's drop
-  (sent on release). **Back:** B or Y (closes on the first page). **Right stick** up/down picks a row,
+- **Open:** hold the **left grip** and press **B** (user 2026-11-29 18:32; layer + B was offhand). Plain B stays drop. **Back:** B or Y (closes on the first page). **Right stick** up/down picks a row,
   left/right changes the value (holds repeat), **A** presses. **Laser** from the right hand: hover selects,
   **trigger** clicks arrows, switches, links and Close. While open the menu owns the right stick, A, B, Y and the right
   trigger; the left stick still walks. Left-handed (`ctl_left_handed=1`): the left stick/trigger/hand instead.
