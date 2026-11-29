@@ -7,7 +7,7 @@
 //
 // Files in UEVR's profile folder (persistent dir):
 //   scripts\votv_controls.txt   live settings, re-read when changed (key=value, see load_settings)
-//   votv_controls_user.txt      the in-headset menu's values (hold B); win over the shipped file, survive runs
+//   votv_controls_user.txt      the in-headset menu's values (left grip + B); win over the shipped file, survive runs
 //   votv_controls_defaults.txt  every current value, written by the menu's Developer > Save as defaults
 //   votv_controls_trace.txt     every sent key/wheel/recentre/release with ms timestamps
 //   votv_driver.txt             test driver mailbox (scripted controller states; see run_driver_file)
