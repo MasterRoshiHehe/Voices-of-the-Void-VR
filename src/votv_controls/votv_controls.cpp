@@ -203,10 +203,11 @@ public:
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !holster_grip_was_[side]) {
                 holster_masked_[side] = at_holster;
-                if (at_holster) {
-                    event(std::string("flashlight: ") + (side ? "right" : "left") + " grip at the holster (kept from the game)");
-                    API::get()->dispatch_lua_event("votv_flash", side ? "grab 1" : "grab 0");
-                }
+                // every grip press goes to Lua (run 18:08: no grab ever fired; Lua logs the hand-to-holster distance and
+                // also decides itself, so a flag that arrived a tick late doesn't lose the grab). Kept from the game only
+                // when the flag said "at the holster" at press time.
+                event(std::string("flashlight: ") + (side ? "right" : "left") + " grip, flag " + std::to_string(f) + (at_holster ? " (at the holster, kept from the game)" : ""));
+                API::get()->dispatch_lua_event("votv_flash", (std::string("grip ") + (side ? "1 " : "0 ") + (at_holster ? "1" : "0")).c_str());
             }
             if (!down) holster_masked_[side] = false;
             holster_grip_was_[side] = down;

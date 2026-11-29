@@ -23,7 +23,7 @@ local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3,
               -- body holster, glow, lit lens, self-blind (flashlight thread 2026-11-29; see the block above make_holster)
               flash_holster = 1, flash_holster_x = 12, flash_holster_y = -20, flash_holster_z = -55, flash_holster_pitch = -75,
-              flash_holster_yaw = 0, flash_holster_roll = 0, flash_holster_r = 15, flash_holster_follow = 45, flash_holster_settle = 0.5,
+              flash_holster_yaw = 0, flash_holster_roll = 0, flash_holster_r = 25, flash_holster_follow = 45, flash_holster_settle = 0.5,
               flash_stow_off = 1, flash_glow = 1, flash_glow_int = 150, flash_glow_radius = 30, flash_glow_x = 5, flash_lit = 1,
               flash_blind = 1, flash_blind_ev = 5, flash_blind_cone = 15, flash_blind_dist = 250, flash_blind_up = 8, flash_blind_down = 1.5 }
 local active = false
@@ -478,14 +478,19 @@ local function dist3(a, b) return math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2 + 
 local function load_object(kind, path)
     local o = find(kind .. " " .. path)
     if o ~= nil then return o end
-    pcall(function()
-        local c = find("Class /Script/Engine.KismetSystemLibrary")
-        local k = c:get_class_default_object()
-        local ref = k:Conv_SoftObjPathToSoftObjRef(k:MakeSoftObjectPath(path))
-        if not pcall(function() o = k:LoadAsset_Blocking(ref) end) then o = nil end
-        if o == nil then o = k:Conv_SoftObjectReferenceToObject(ref) end
+    -- run 18:08: "lit lens material NOT found"; each step now logs, so the next run shows which one fails
+    local step = "KismetSystemLibrary"
+    local ok, err = pcall(function()
+        local k = find("Class /Script/Engine.KismetSystemLibrary"):get_class_default_object()
+        step = "MakeSoftObjectPath"; local sp = k:MakeSoftObjectPath(path)
+        step = "Conv_SoftObjPathToSoftObjRef"; local ref = k:Conv_SoftObjPathToSoftObjRef(sp)
+        step = "LoadAsset_Blocking"; local ok2, e2 = pcall(function() o = k:LoadAsset_Blocking(ref) end)
+        if not ok2 then log("load " .. path .. ": LoadAsset_Blocking failed: " .. tostring(e2)) end
+        step = "Conv_SoftObjectReferenceToObject"; if o == nil then o = k:Conv_SoftObjectReferenceToObject(ref) end
     end)
-    return o or find(kind .. " " .. path)
+    o = o or find(kind .. " " .. path)
+    log("load " .. path .. ": " .. (o ~= nil and "ok" or (ok and "returned nothing" or ("failed at " .. step .. ": " .. tostring(err)))))
+    return o
 end
 
 -- Head: a scene component UEVR drives to the HMD (motion controller state hand 2). If UEVR doesn't move it (it
@@ -573,12 +578,34 @@ local function update_holster(pawn, delta)
     local loc = place_holster(pawn, delta)
     local eq = equipped(pawn)
     if not eq and st.drawn then st.drawn = false; attach_light(); log("flashlight: not equipped any more, back to the holster") end
+    -- distance from the hand (controller) to the stowed flashlight's barrel: grip point to lens (run 18:08: a grab at
+    -- one point 15 cm wide never fired)
     local root = st.roots[cfg.flash_hand]
-    st.near = eq and root ~= nil and dist3(root:K2_GetComponentLocation(), loc) < cfg.flash_holster_r
+    local hd = 1e9
+    if root ~= nil then
+        local p = root:K2_GetComponentLocation()
+        local f = st.holster:GetForwardVector()
+        local t = (p.X - loc.X) * f.X + (p.Y - loc.Y) * f.Y + (p.Z - loc.Z) * f.Z
+        t = math.max(-8, math.min(cfg.flash_hold_beam, t))
+        hd = dist3(p, { X = loc.X + f.X * t, Y = loc.Y + f.Y * t, Z = loc.Z + f.Z * t })
+        -- drawn: the flashlight is on the hand, so stowing = the hand back at the holster's grip point
+        if st.drawn then hd = dist3(p, loc) end
+    end
+    local was = st.near
+    st.near = eq and hd < cfg.flash_holster_r
+    if st.near ~= was then log(string.format("flashlight: hand %s the holster (%.0f cm)", st.near and "at" or "left", hd)) end
+    st.diag_t = (st.diag_t or 0) + delta
+    if st.diag_t > 5 and not st.drawn then
+        st.diag_t = 0
+        local hl = head_pose(pawn)
+        log(string.format("flashlight: holster %.0f cm below the head, hand %.0f cm from it, equipped %s", hl.Z - loc.Z, hd, tostring(eq)))
+    end
     if st_grab ~= nil then
-        local side = tonumber(st_grab:match("grab (%d)"))
+        local side, flag = st_grab:match("grip (%d) (%d)")
+        side, flag = tonumber(side), tonumber(flag)
         st_grab = nil
-        if side == cfg.flash_hand and eq then
+        if side == cfg.flash_hand then log(string.format("flashlight: grip pressed, hand %.0f cm from the holster, %s", hd, st.drawn and "drawn" or "stowed")) end
+        if side == cfg.flash_hand and eq and (flag == 1 or hd < cfg.flash_holster_r) then
             st.drawn = not st.drawn
             if not st.drawn and cfg.flash_stow_off ~= 0 then game_flashlight_off(pawn) end
             attach_light()
