@@ -88,8 +88,8 @@ inline float box_dist(V p, V origin, V ext) {
 // The game's physics handle holds a prop by its centre of mass. A grip spot is the point of the prop that sits in
 // the hand instead; GrabGlue moves the hold target so that spot, not the centre, stays at the hand.
 //   handle props (grab_handles list, e.g. the suitcase): the bar on top of the mesh bounds (Z max - grab_handle_depth,
-//     centred), running along the longer horizontal axis, held in the flashlight power grip with the body hanging
-//     away along the fingers (hand +X), like carrying a case.
+//     centred), running along the longer horizontal axis, held in the flashlight power grip, the prop standing upright
+//     below the palm when the palm faces down (a trolley case on its wheels).
 //   everything else: the prop's surface point closest to the palm when it was taken (or caught), so it stays held
 //     where the hand took it.
 inline V cross(V a, V b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
@@ -112,7 +112,9 @@ inline HandleGrip handle_grip(V bmin, V bmax, V scale, float depth, int mirror, 
     const V e3{0, 0, -1};                                                                    // body hangs below the bar
     const V e2 = cross(e3, e1);
     const V a = bar_axis(mirror);
-    const V d = norm(sub(V{1, 0, 0}, mul(a, a.x)));                                          // fingers, square to the bar
+    // body below the palm: palm down = the prop upright (user 2026-11-29: "hand palm down ... the luggage in its
+    // neutral position, with the wheels touching the ground"; the suitcase's bar is its pulled-out trolley handle)
+    const V d{0, 0, -1};
     float best = 1e9f;
     for (float sgn : {1.f, -1.f}) {
         const V h1 = mul(a, sgn), h3 = d, h2 = cross(h3, h1);
