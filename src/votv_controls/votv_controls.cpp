@@ -345,7 +345,15 @@ public:
         f |= menu_.update(lh ? p.lx : p.rx, lh ? p.ly : p.ry, a, t);
         float u = -1, v = -1, dist = 0;
         const float trig = lh ? p.lt : p.rt;
-        if (panel_.hit(u, v, dist)) panel_.set_beam_length(dist); else { u = v = -1; panel_.set_beam_length(60); }
+        const bool hit = panel_.hit(u, v, dist);
+        if (hit) panel_.set_beam_length(dist); else { u = v = -1; panel_.set_beam_length(60); }
+        if (t - laser_log_t_ > 1000) {   // diagnostics while open: is the laser on the panel
+            laser_log_t_ = t;
+            char lb[96];
+            if (hit) snprintf(lb, sizeof lb, "menu: laser on panel u %.2f v %.2f, %.0f cm", u, v, dist);
+            else snprintf(lb, sizeof lb, "menu: laser off the panel");
+            event(lb);
+        }
         f |= menu_.point(u, v, trig > mapper_.s.trigger_press);
         menu_result(f, t);
         if (menu_.is_open() && menu_.dirty()) panel_.draw(menu_.draw(t));
@@ -386,7 +394,9 @@ public:
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
         menu_place();
+        event("menu: " + panel_.last_place);
         panel_.set_visible(true, menu_num("vrmenu_beam", 1) != 0);
+        laser_log_t_ = 0;
         panel_.draw(menu_.draw(t));
         event("menu: open (page " + menu_.page() + ", font " + std::to_string((int)panel_.font_px()) + " px)");
     }
@@ -501,6 +511,7 @@ private:
     std::mutex head_mtx_;
     V3h eye_[2]{};
     float eye_yaw_[2]{};
+    double laser_log_t_{0};
     double head_t_{-1e9}, b_t_{0}, b_tap_until_{0}, menu_save_due_{0};
     bool b_was_{false}, b_used_{false}, b_back_{false}, y_was_{false}, menu_logged_{false}, uevr_applied_{false};
     fs::file_time_type user_mtime_{};
