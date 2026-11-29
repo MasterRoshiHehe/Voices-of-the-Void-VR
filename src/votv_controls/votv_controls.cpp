@@ -111,6 +111,13 @@ public:
         double pad_t;
         { std::scoped_lock lk(pad_mtx_); p = pad_; pad_t = pad_t_; }
         trace_right_stick(p);
+        {   // Left menu button (/user/hand/left/input/menu/click, UEVR action "systembutton") as PAD_START even if
+            // UEVR's XInput emulation doesn't report it: no menu press reached the mapper in any run before 2026-11-29.
+            if (sys_action_ == 0) sys_action_ = API::VR::get_action_handle("/actions/default/in/SystemButton");
+            const bool sys = sys_action_ != 0 && API::VR::is_action_active(sys_action_, API::VR::get_left_joystick_source());
+            if (sys != sys_last_) { sys_last_ = sys; if (sys) event(std::string("menu button down (xinput Start ") + ((p.buttons & votv::PAD_START) ? "also set)" : "not set)")); }
+            if (sys) p.buttons |= votv::PAD_START;
+        }
         {   // hand mesh: bind, curl from the controllers, skin (runs whatever blocks the key mapping below)
             const float dt = hand_t_ > 0 ? (float)std::clamp((t - hand_t_) / 1000.0, 0.0, 0.1) : 0.f;
             hand_t_ = t;
@@ -183,14 +190,14 @@ public:
         const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
         for (int side = 0; side < 2; ++side) {
             const int f = hands_.flag(side);
-            const bool holding = f == 21 || f == 23, near = f == 22 || f == 23;
+            const bool holding = f == 21 || f == 23, at_holster = f == 22 || f == 23;
             const int logical = mapper_.s.left_handed ? 1 - side : side;
             if (holding) mapper_.trigger_action[logical] = "flashlight";
             if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its trigger = flashlight" : " hand let go")); }
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !holster_grip_was_[side]) {
-                holster_masked_[side] = near;
-                if (near) {
+                holster_masked_[side] = at_holster;
+                if (at_holster) {
                     event(std::string("flashlight: ") + (side ? "right" : "left") + " grip at the holster (kept from the game)");
                     API::get()->dispatch_lua_event("votv_flash", side ? "grab 1" : "grab 0");
                 }
@@ -309,6 +316,8 @@ private:
     int turn_method_{0};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
+    UEVR_ActionHandle sys_action_{};
+    bool sys_last_{false};
     bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true}, touch_block_aim_{true}, lookat_missing_logged_{false};
     API::UClass* lock_cls_{nullptr};
     float touch_block_cm_{30};
