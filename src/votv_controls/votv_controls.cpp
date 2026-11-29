@@ -591,6 +591,14 @@ public:
             if (rn.empty() || ln.empty()) { idle_.force_off(t, l, r); return; }
             char b[256]; snprintf(b, sizeof b, "on %s %s %.2f %.2f %.2f %.2f", rn.c_str(), ln.c_str(), c0, r0, c1, r1);
             API::get()->dispatch_lua_event("votv_type", b);
+            {   // tracking-space poses (m, OpenXR axes: x right, y up, z back) for the view-relative placement
+                auto ph = API::VR::get_pose(API::VR::get_hmd_index());
+                const auto& q = ph.rotation;
+                const float fx = -2 * (q.x * q.z + q.w * q.y), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+                snprintf(b, sizeof b, "track %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f", ph.position.x, ph.position.y,
+                         ph.position.z, fx, fz, l.x, l.y, l.z, r.x, r.y, r.z);
+                API::get()->dispatch_lua_event("votv_type", b);
+            }
             hands_.typing = true;
             for (int vk = 0; vk < 256; ++vk) key_down_[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
             tip_sent_t_ = 0;
