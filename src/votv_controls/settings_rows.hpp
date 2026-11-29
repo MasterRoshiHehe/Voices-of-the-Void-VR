@@ -199,21 +199,22 @@ inline void build_rows(Menu& m) {
     tog("typing", "Only at computers", "typing_need_computer", 1, "On: only while the game holds your view on a screen. Off: anywhere (the hands still need a computer nearby).");
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
-    link("typing", "Position: desks without a keyboard", "typing_view", "Where the hands sit at desks with no separate keyboard, like the signal desk.");
-    link("typing", "Position: computer keyboards", "typing_kb", "Where the hands sit on a separate in-game keyboard, and how its keys are laid out.");
+    link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models).");
+    link("typing", "Position: no keyboard found", "typing_view", "Where the hands go when no keyboard is near (fallback: a spot in front of you).");
     link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");
     link("typing", "Fingers", "typing_fingers", "How the fingers move when you type.");
 
-    page("typing_view", "Position: desks without a keyboard", "typing");
+    page("typing_view", "Position: no keyboard found", "typing");
     cm("typing_view", "Forward", "typing_desk_fwd", 72, "How far in front of you the fingertips sit (measured from where the game puts your view). More moves the hands away.").max = 120;
     cm("typing_view", "Down", "typing_desk_down", 55, "How far below your view the fingertips sit. More moves the hands down.").max = 120;
     num("typing_view", "Apart", "typing_desk_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
     num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
 
-    page("typing_kb", "Position: computer keyboards", "typing");
-    cm("typing_kb", "Towards screen / you", "typing_x", 0, "More moves both hands towards the screen, less towards you.");
-    cm("typing_kb", "Out / in", "typing_y", 0, "More moves the hands apart, less together.");
-    num("typing_kb", "Height over keys", "typing_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    page("typing_kb", "Position: keyboards", "typing");
+    tog("typing_kb", "Use measured keys", "typing_measured", 1, "On: key positions come from the game's keyboard models (computer and signal desk). Off: keys are spread over the keyboard's outline.");
+    cm("typing_kb", "Towards screen / you", "typing_kb_x", 0, "More moves both hands towards the screen, less towards you.");
+    cm("typing_kb", "Out / in", "typing_kb_y", 0, "More moves the hands apart, less together.");
+    num("typing_kb", "Height over keys", "typing_kb_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
     num("typing_kb", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
     tog("typing_kb", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
 
