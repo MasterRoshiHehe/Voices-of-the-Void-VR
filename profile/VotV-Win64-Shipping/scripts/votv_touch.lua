@@ -69,6 +69,25 @@ local function key_comp(lock, k)
     if c == nil then pcall(function() c = lock["K" .. k:sub(2)] end) end
     return c
 end
+-- Same for member variables (run 17-18-55: "[set_property] Property 'num' not found"): try the dump's spelling, then
+-- with a capital first letter. Logged once per name that neither spelling finds.
+local missing = {}
+local function variants(name) return { name, name:sub(1, 1):upper() .. name:sub(2) } end
+local function getp(obj, name)
+    for _, n in ipairs(variants(name)) do
+        local ok, v = pcall(function() return obj[n] end)
+        if ok and v ~= nil then return v end
+    end
+    if not missing[name] then missing[name] = true; log("property not found: " .. name) end
+    return nil
+end
+local function setp(obj, name, value)
+    for _, n in ipairs(variants(name)) do
+        if pcall(function() obj[n] = value end) then return true end
+    end
+    if not missing[name] then missing[name] = true; log("property not settable: " .. name) end
+    return false
+end
 local KEYS = { "key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_acc", "key_deny" }
 
 local st = { markers = {}, marker_parent = {}, hand = {}, prev = {}, locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
@@ -224,17 +243,17 @@ local function press(lock, key, side)
     local addr = lock:get_address()
     if st.last[addr] ~= nil and now - st.last[addr] < cfg.touch_cooldown_ms then return "cooldown" end
     -- same guards as actionOptionIndex -> ubergraph 0B10
-    if lock.enterFalse then return "enterFalse" end
-    local gm = lock.gamemode
-    if gm ~= nil and not gm.usesp_light then return "no power" end
-    if lock.entering then return "entering" end
+    if getp(lock, "enterFalse") == true then return "enterFalse" end
+    local gm = getp(lock, "gamemode")
+    if gm ~= nil and getp(gm, "usesp_light") == false then return "no power" end
+    if getp(lock, "entering") == true then return "entering" end
     -- what lookAt(hit on this key) sets
     local digit = nil
     for i = 0, 9 do if key == "key_" .. i then digit = i end end
-    lock.isAcc = key == "key_acc"
-    lock.isDeny = key == "key_deny"
-    lock.isCard = false
-    lock.num = digit or -1
+    -- inputNumber(num) sets num itself (ubergraph 13B2); the flags decide what num = -1 means
+    setp(lock, "isAcc", key == "key_acc")
+    setp(lock, "isDeny", key == "key_deny")
+    setp(lock, "isCard", false)
     lock:inputNumber(digit or -1)
     st.last[addr] = now
     st.presses = st.presses + 1
