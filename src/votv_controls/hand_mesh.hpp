@@ -69,13 +69,19 @@ struct Hand {
     API::UObject* comp = nullptr;
     bool section = false;
     float curl[5] = {0, 0, 0, 0, 0};  // smoothed 0..1 per finger
+    float hold = 0;                   // smoothed 0..1 blend into the flashlight grip
+    float mirror = 1;                 // -1 on the left hand (hand space keeps +Y right, so swings flip)
 };
 
 struct HandSettings {
     bool on = true;
     float relax = 0.12f;                     // open hand curl
     float trig_max = 0.85f, grip_max = 0.85f, thumb_press = 0.4f, thumb_grip = 0.25f;
-    float hold_fingers = 0.65f, hold_thumb = 0.45f;  // flashlight grip (votv_hands.lua sets BoundsScale 21)
+    // Flashlight grip (votv_hands.lua sets BoundsScale 21): absolute joint angles (deg, knuckle..tip) per finger,
+    // fitted offline around the game's flashlight barrel (r 3.1 cm, hand scale 0.88; src/handmesh/grip_fit),
+    // and the thumb swung onto the top of the barrel: degrees about hand Z (palm normal), then hand X.
+    float hold_deg[5][3] = {{0, -15, 15}, {35, 55, 50}, {45, 50, 50}, {35, 50, 50}, {30, 50, 30}};
+    float hold_thumb_swing[2] = {-30, 40};
     float seg_deg[3] = {65, 85, 55};         // full curl per joint, fingers
     float thumb_deg[3] = {25, 30, 30};       // full curl per joint, thumb (bends across the palm)
     float speed = 18;                        // smoothing (1/s)
@@ -97,6 +103,7 @@ public:
             std::string kind, side; ls >> kind >> side;
             if (kind.empty() || kind[0] == '#' || side.empty()) continue;
             Hand& h = hands_[side == "R" ? 1 : 0];
+            h.mirror = side == "R" ? 1.f : -1.f;
             if (kind == "bone") {
                 Bone b; int i; std::string name;
                 ls >> i >> b.parent >> b.finger >> b.seg >> name >> b.head.x >> b.head.y >> b.head.z;
@@ -160,16 +167,12 @@ public:
             float target[5];
             auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
             const bool hold = bs != nullptr && std::fabs(*bs - 21.f) < 0.5f;
-            if (hold) {
-                target[0] = s.hold_thumb;
-                for (int f = 1; f < 5; ++f) target[f] = s.hold_fingers;
-            } else {
-                target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
-                target[1] = std::max(s.relax, trig * s.trig_max);
-                for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
-            }
+            target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
+            target[1] = std::max(s.relax, trig * s.trig_max);
+            for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
             const float k = std::min(1.f, dt * s.speed);
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
+            h.hold += ((hold ? 1.f : 0.f) - h.hold) * k;
             skin(h);
             update_section(h);
         }
@@ -237,8 +240,14 @@ private:
             M3 local = b.r_local;
             V3 pos = b.t_local;
             if (b.finger >= 0 && b.seg >= 1 && b.seg <= 3) {
-                const float deg = (b.finger == 0 ? s.thumb_deg : s.seg_deg)[b.seg - 1] * h.curl[b.finger];
-                local = local.mul(axis_angle(b.curl, deg * 3.14159265f / 180.f));
+                constexpr float D2R = 3.14159265f / 180.f;
+                const float free = (b.finger == 0 ? s.thumb_deg : s.seg_deg)[b.seg - 1] * h.curl[b.finger];
+                const float deg = free + (s.hold_deg[b.finger][b.seg - 1] - free) * h.hold;
+                local = local.mul(axis_angle(b.curl, deg * D2R));
+                if (b.finger == 0 && b.seg == 1 && h.hold > 0) {  // thumb base swings about the hand's own axes
+                    local = axis_angle({0, 0, 1}, h.mirror * s.hold_thumb_swing[0] * h.hold * D2R).mul(local);
+                    local = axis_angle({1, 0, 0}, h.mirror * s.hold_thumb_swing[1] * h.hold * D2R).mul(local);
+                }
             }
             if (b.parent < 0) { R[i] = local; T[i] = pos; }
             else { R[i] = R[b.parent].mul(local); T[i] = T[b.parent] + R[b.parent].mul(pos); }

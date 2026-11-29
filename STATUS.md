@@ -77,6 +77,11 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-29 Claude (VR hands thread): thumb buttons per hand + flashlight wrap grip (offline, game not launched)
+
+- **Thumb buttons:** user saw X and A bend the right thumb, Y and B the left. The XInput pad UEVR fills does not say which hand pressed, so `hand_mesh.hpp` now reads UEVR's per-hand actions (`AButtonRight/BButtonRight` = A/B, `AButtonLeft/BButtonLeft` = X/Y, `JoystickClick` per hand); `handsp_thumb_src=1` falls back to pad masks. Changes logged as `hands: thumb press L=.. R=.. (source, pad bits)`. dev 9184751, DLL stamp 2026-11-29 16:19:02.
+- **Flashlight grip:** the game's flashlight mesh (exported with `scripts/export-hand-mesh.ps1`, gitignored) is 34 cm long, barrel radius 3.1 cm, head 3.7 cm at model x -22. Old hold (all fingers 0.65 curl) closed the fist to a 1 cm hole, so the barrel cut through the fingers. New: absolute joint angles per finger (`handsp_hold_*`), thumb swung over the top, barrel across the palm tilted 20 degrees, grip section (model x -5) in the hand, head 5 to 12 cm past the index. Fit with `src/handmesh/grip_fit`: finger tips/middle segments clear the barrel by 0.1 to 0.4 cm; barrel sinks up to 1.8 cm into the palm and finger bases (hidden inside the mesh). Untested in headset.
+
 ### 2026-11-27 Claude (internals-reference thread): full decompile reference in dumps/ (offline, game not launched)
 
 - **Result:** `dumps/INDEX.md` (gitignored, like all of `dumps/`): all 3,074 Blueprints decompiled to readable pseudocode (`dumps/blueprints/`, 0 failures, 31,437 jump targets all on statement boundaries), the UE4SS SDK headers from the 01:31 menu dump copied to `dumps/sdk/`, LuaLS type files (`dumps/lua_types/`, incl. 843 BP classes the menu dump missed), an index of all 20,984 assets, bone trees of all 95 skeletons, player/hand mesh and material properties, and `dumps/uevr_1.05/UEVR_API_1.05.md` (Lua bindings read from the 1.05 DLL and diffed with the nightly: 1.05 has no Lua imgui, no add_script_panel, no file IO).
