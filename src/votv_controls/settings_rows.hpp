@@ -199,6 +199,7 @@ inline void build_rows(Menu& m) {
     tog("typing", "Only at computers", "typing_need_computer", 1, "On: only while the game holds your view on a screen. Off: anywhere (the hands still need a computer nearby).");
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
+    tog("typing", "Moving ends typing", "typing_wake_move", 0, "On: lifting a controller (moving it past the pick-up distance) brings the hands back. Off: only a button, trigger or stick does. Keep off on Quest: it switches to hand tracking when the controllers lie still, which moves them.");
     link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models).");
     link("typing", "Position: no keyboard found", "typing_view", "Where the hands go when no keyboard is near (fallback: a spot in front of you).");
     link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");

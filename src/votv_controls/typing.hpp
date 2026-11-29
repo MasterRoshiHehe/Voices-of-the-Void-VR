@@ -10,7 +10,11 @@
 //
 // This file is UEVR-free logic (unit tested in typing_test.cpp):
 //   Idle      : both controllers still and no input for typing_idle_s while at a computer -> typing on;
-//               a controller moved more than typing_wake_cm, any button/trigger/stick, or leaving the computer -> off.
+//               any button/trigger/stick or leaving the computer -> off. Moving a controller more than typing_wake_cm
+//               ends it only with typing_wake_move=1: a Quest switches to hand tracking a few seconds after the
+//               controllers are put down, and the "controller" pose then jumps to the real hands on the keyboard
+//               (user 2026-11-29 20:10: hands "work for a bit and then they just kinda snaps out of my view"; both
+//               typing runs ended ~4.5 s after they started with no input). Lost poses also no longer end typing.
 //   key_info  : Windows virtual key -> column/row on a full-size (104-key) board, hand and touch-typing finger.
 #pragma once
 #include <cmath>
@@ -27,6 +31,7 @@ struct Settings {
     float idle_s = 1.5f;        // typing_idle_s
     float still_cm = 1.5f;      // typing_still_cm: movement below this counts as lying still
     float wake_cm = 3.0f;       // typing_wake_cm: moving a controller this far from where it lay ends typing
+    bool wake_move = false;     // typing_wake_move: movement ends typing (off: only input or leaving the computer)
     // typing_hold (user 2026-11-29 19:18: "I can't really tweak the typing hands as I need to use the controller to do
     // the settings"): hands stay in the typing pose at a computer whatever the controllers do, for tuning in the menu.
     bool hold = false;
@@ -38,16 +43,20 @@ public:
     Settings s;
     bool typing = false;
 
-    // Returns +1 when typing starts, -1 when it ends, 0 otherwise.
+    // Returns +1 when typing starts, -1 when it ends, 0 otherwise. why: what ended it.
+    const char* why = "";
     int update(double t_ms, P3 l, P3 r, bool poses_ok, bool input, bool at_computer) {
-        const bool allowed = s.on && poses_ok && (at_computer || !s.need_computer);
+        const bool place_ok = at_computer || !s.need_computer;
         if (typing) {
             const float wake = s.wake_cm / 100.f;
-            if (!allowed || (!s.hold && (input || dist(l, lay_[0]) > wake || dist(r, lay_[1]) > wake))) {
-                typing = false; reset(t_ms, l, r); return -1;
-            }
+            why = !s.on ? "typing switched off" : !place_ok ? "left the computer"
+                : s.hold ? "" : input ? "controller input"
+                : (s.wake_move && poses_ok && dist(l, lay_[0]) > wake) ? "left controller moved"
+                : (s.wake_move && poses_ok && dist(r, lay_[1]) > wake) ? "right controller moved" : "";
+            if (*why) { typing = false; reset(t_ms, l, r); return -1; }
             return 0;
         }
+        const bool allowed = s.on && poses_ok && place_ok;
         if (s.hold && allowed) { typing = true; lay_[0] = l; lay_[1] = r; return 1; }
         const float still = s.still_cm / 100.f;
         if (!have_ || input || !poses_ok || dist(l, ref_[0]) > still || dist(r, ref_[1]) > still) { reset(t_ms, l, r); return 0; }
