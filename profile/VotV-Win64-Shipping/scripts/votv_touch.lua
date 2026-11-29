@@ -27,7 +27,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-touch] " .. tostring(s)) end) end
 
-local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0.4, touch_depth = 1.5, touch_release = 0.8,
+local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0, touch_depth = 0.2, touch_release = 0.8, touch_face_only = 1,
               touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1 }
 
 local tips = {}          -- [side] = { p = bool, x, y, z }
@@ -58,7 +58,7 @@ end)
 local api = uevr.api
 local KEYS = { "key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_acc", "key_deny" }
 
-local st = { locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
+local st = { prev = {}, locks = {}, scan_t = -1e9, n_logged = -1, diag_t = -1e9, tips_logged = false, t = 0, held = { [0] = nil, [1] = nil }, last = {}, fails = 0, presses = 0 }
 
 local function lock_class()
     if st.cls == nil then
@@ -97,8 +97,10 @@ local function in_box(comp, tip, grow_side, grow_depth)
     local lz = dx * fz.X + dy * fz.Y + dz * fz.Z
     -- key boxes are 4 x 2 x 4 cm (extent 2,1,2): thin along Y, the face direction (dumps, component defaults)
     local ex, ey, ez = e.X * math.abs(sc.X) + grow_side, e.Y * math.abs(sc.Y) + grow_depth, e.Z * math.abs(sc.Z) + grow_side
-    local inside = math.abs(lx) <= ex and math.abs(ly) <= ey and math.abs(lz) <= ez
-    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2   -- centred-ness, to pick one key if two overlap
+    local face = math.abs(lx) <= ex and math.abs(lz) <= ez
+    local inside = face and math.abs(ly) <= ey
+    -- centred-ness (to pick one key if two overlap); in front = within the face outline but not yet pushed in
+    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2, face and not inside
 end
 
 local function haptic(side)
@@ -152,6 +154,12 @@ local function touch(side, tip)
                 local comp = lock[k]
                 if comp ~= nil then
                     local inside, c = in_box(comp, tip, cfg.touch_margin, cfg.touch_depth)
+                    -- physical push (user 16:58): only a tip that was in front of this key last frame and now
+                    -- went through its face counts, not one sliding in sideways from the next key
+                    if inside and cfg.touch_face_only ~= 0 and st.prev[side] ~= nil then
+                        local _, _, front = in_box(comp, st.prev[side], cfg.touch_margin, cfg.touch_depth)
+                        inside = front
+                    end
                     if diag then
                         local l = comp:K2_GetComponentLocation()
                         local d = math.sqrt(dist2(l, tip))
@@ -192,6 +200,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         for side = 0, 1 do
             local tip = tips[side]
             if tip ~= nil then touch(side, tip) else st.held[side] = nil end
+            st.prev[side] = tip
         end
     end)
     if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end

@@ -116,7 +116,7 @@ public:
             hand_t_ = t;
             auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
             if (!msg.empty()) event("hands: " + msg);
-            send_tips();
+            send_tips(t);
         }
         const bool driving = driver_active(t, p);
         if (driving) pad_t = t;
@@ -132,22 +132,58 @@ public:
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
         mask_for_pointer(p);
+        mask_grip_near_keypad(p);
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
 
     // Finger touch: index fingertips (world cm) to votv_touch.lua every tick, "<side> <pointing> x y z" per hand
-    // separated by ';' (side 0 left, 1 right). Only while touch_on.
-    void send_tips() {
+    // separated by ';' (side 0 left, 1 right). Only while touch_on. Also notes which fingertip is within
+    // touch_block_cm of a keypad (passwordLock_C actor), for mask_grip_near_keypad.
+    void send_tips(double t) {
+        tip_near_[0] = tip_near_[1] = false;
         if (!touch_on_) return;
+        if (t - lock_scan_t_ > 2000) {
+            lock_scan_t_ = t;
+            static API::UClass* cls = nullptr;
+            if (cls == nullptr) cls = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/passwordLock.passwordLock_C");
+            locks_.clear();
+            if (cls != nullptr) for (auto* o : cls->get_objects_matching(false)) locks_.push_back(o);
+            if (locks_.size() != locks_logged_) { locks_logged_ = locks_.size(); event("touch: keypads in level " + std::to_string(locks_.size())); }
+        }
         std::string out;
         for (int side = 0; side < 2; ++side) {
             handmesh::V3 w; bool pointing = false;
-            if (!hands_.tip_world(side, w, pointing)) continue;
+            if (!hands_.tip_world(side, w, pointing)) { if (!tip_fail_logged_[side]) { tip_fail_logged_[side] = true; event(std::string("touch: no fingertip for the ") + (side ? "right" : "left") + " hand yet"); } continue; }
             char b[96]; snprintf(b, sizeof b, "%d %d %.2f %.2f %.2f;", side, pointing ? 1 : 0, w.x, w.y, w.z);
             out += b;
+            for (auto* o : locks_) {
+                if (!API::UObjectHook::exists(o)) continue;
+                handmesh::V3 l;
+                if (!handmesh::HandMeshes::vec_call(o, L"K2_GetActorLocation", l)) continue;
+                const handmesh::V3 d = l - w;
+                if (d.dot(d) < touch_block_cm_ * touch_block_cm_) { tip_near_[side] = true; break; }
+            }
         }
         if (!out.empty()) API::get()->dispatch_lua_event("votv_tip", out.c_str());
+    }
+
+    // Grip = E (right) / layer (left). A grip press that starts with that hand's fingertip near a keypad is the
+    // pointing pose for pressing keys with the finger, so it is kept from the mapper until released (otherwise E
+    // would also press the key under the look ray). touch_block_use=0 turns this off.
+    void mask_grip_near_keypad(votv::PadState& p) {
+        const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
+        for (int side = 0; side < 2; ++side) {
+            const int hand = side;   // pad bits here are physical (the mapper swaps for left-handed itself)
+            const bool down = (p.buttons & bits[side]) != 0;
+            if (down && !grip_was_[side]) {
+                grip_masked_[side] = touch_on_ && touch_block_use_ && tip_near_[hand];
+                if (grip_masked_[side]) event(std::string("touch: ") + (hand ? "right" : "left") + " grip kept from the game (fingertip at a keypad)");
+            }
+            if (!down) grip_masked_[side] = false;
+            grip_was_[side] = down;
+            if (grip_masked_[side]) p.buttons &= ~bits[side];
+        }
     }
 
     // Menu laser pointer (main-menu thread's votv_pointer.dll) owns the pointing hand's trigger, stick and A
@@ -221,7 +257,12 @@ private:
     int turn_method_{0};
     int rstick_x_state_{0};
     votv::Mapper mapper_;
-    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true};
+    bool seen_pad_{false}, zero_pad_{true}, snap_turn_{true}, touch_on_{true}, touch_block_use_{true};
+    float touch_block_cm_{30};
+    bool tip_near_[2]{}, grip_was_[2]{}, grip_masked_[2]{}, tip_fail_logged_[2]{};
+    std::vector<API::UObject*> locks_;
+    size_t locks_logged_{(size_t)-1};
+    double lock_scan_t_{-1e9};
     int aim_method_{-1};
     std::string blocked_{"start"};
     fs::file_time_type settings_mtime_{};
@@ -327,6 +368,8 @@ private:
         hs.point_curl = num("touch_point_curl", hs.point_curl);
         hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
         touch_on_ = num("touch_on", 1) != 0;
+        touch_block_use_ = num("touch_block_use", 1) != 0;
+        touch_block_cm_ = num("touch_block_cm", touch_block_cm_);
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
         turn_speed_ = num("ctl_turn_speed", turn_speed_);
         turn_deadzone_ = std::clamp(num("ctl_turn_deadzone", turn_deadzone_), 0.f, 0.9f);
