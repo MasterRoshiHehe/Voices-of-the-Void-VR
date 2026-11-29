@@ -57,7 +57,11 @@ Before adding any skill, plugin, hook or MCP server (repo `.claude/` or user-lev
   only add the skill if each one is explained. Write the verdict in the PR.
 - 2026-11-29 review (all installed items): graphify skill, ponytail 5.3.3, agent-reach skill, repo skills:
   no real issue (findings were safety text, test fixtures, a benchmark calling api.anthropic.com with the
-  user's own key, regex `exec`). claude-mem: see STATE.md row.
+  user's own key, regex `exec`). claude-mem 17.0.2 skills: CRITICAL hits in owner-goals, request-progress and
+  mode-creator are calls to the local worker (127.0.0.1), secret-redaction regexes and an opt-in Telegram
+  config (no token set): no real issue. Its hooks/worker are minified bundles a static scan cannot judge; it
+  is trusted on settings instead (local provider, cloud sync off, telemetry off). Note
+  `CLAUDE_MEM_AUTO_UPDATE=true`: new versions install without a scan.
 
 ## ponytail
 
