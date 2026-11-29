@@ -144,7 +144,14 @@ public:
         c.set({L"NewRotation"}, Rot{tilt, yaw_deg + 180.f, 0});   // local X = towards the player
         c.set({L"bTeleport"}, true);
         c.run(quad_);
+        V3 got{};
+        handmesh::HandMeshes::vec_call(quad_, L"K2_GetComponentLocation", got);
+        char b[256];
+        snprintf(b, sizeof b, "head %.0f %.0f %.0f yaw %.0f, panel wanted %.0f %.0f %.0f, panel at %.0f %.0f %.0f, %.0fx%.0f cm, quad section %s, beam section %s",
+                 head.x, head.y, head.z, yaw_deg, c_.x, c_.y, c_.z, got.x, got.y, got.z, width_, height_, quad_ok_ ? "ok" : "FAILED", beam_ok_ ? "ok" : "FAILED");
+        last_place = b;
     }
+    std::string last_place;
 
     // Beam ray (pointing hand) against the panel: u,v from the top-left, distance in cm.
     bool hit(float& u, float& v, float& dist) {
@@ -213,6 +220,7 @@ private:
     API::UObject *owner_ = nullptr, *quad_ = nullptr, *beam_ = nullptr, *rt_ = nullptr, *beam_rt_ = nullptr, *mid_ = nullptr, *beam_mid_ = nullptr, *font_ = nullptr;
     bool quad_vis_ = true, beam_vis_ = true;
     int beam_hand_ = -1;
+    bool quad_ok_ = false, beam_ok_ = false;
     float width_ = 0, height_ = 0, beam_len_ = 0, font_px_ = 0;
     V3 c_{}, r_{0, 1, 0}, u_{0, 0, 1}, n_{-1, 0, 0};
 
@@ -244,6 +252,12 @@ private:
         t.set({L"ParameterName"}, API::FName(L"SlateUI")); t.set({L"Value"}, tex); t.run(mid);
         Call tint(mid, L"SetVectorParameterValue");
         tint.set({L"ParameterName"}, API::FName(L"TintColorAndOpacity")); tint.set({L"Value"}, LC{1, 1, 1, 1}); tint.run(mid);
+        // Run 18:08: panel "opened" twice but was not seen. Canvas drawing into a render target leaves the alpha
+        // channel 0 (or inverted), so a material taking opacity from the texture shows nothing: take it from the tint.
+        Call op(mid, L"SetScalarParameterValue");
+        op.set({L"ParameterName"}, API::FName(L"OpacityFromTexture")); op.set({L"Value"}, 0.f); op.run(mid);
+        Call back(mid, L"SetVectorParameterValue");
+        back.set({L"ParameterName"}, API::FName(L"BackColor")); back.set({L"Value"}, LC{0.08f, 0.09f, 0.11f, 1}); back.run(mid);
         return mid;
     }
     API::UObject* add_mesh(API::UObject* pawn) {
@@ -287,7 +301,7 @@ private:
         std::vector<V3> p{{0, w, h}, {0, -w, h}, {0, -w, -h}, {0, w, -h}};
         std::vector<V3> n(4, V3{1, 0, 0});
         std::vector<V2> uv{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        section(quad_, mid_, p, n, uv, {0, 1, 2, 0, 2, 3});
+        quad_ok_ = section(quad_, mid_, p, n, uv, {0, 1, 2, 0, 2, 3});
     }
     void build_beam(float len) {
         beam_len_ = len;
@@ -298,7 +312,7 @@ private:
         std::vector<V2> uv(8, V2{0.5f, 0.5f});
         // box faces: 0..3 at x=0, 4..7 at x=len; index = xi*4 + yi*2 + zi
         std::vector<int32_t> tr{0, 1, 3, 0, 3, 2,  4, 6, 7, 4, 7, 5,  0, 4, 5, 0, 5, 1,  2, 3, 7, 2, 7, 6,  0, 2, 6, 0, 6, 4,  1, 5, 7, 1, 7, 3};
-        section(beam_, beam_mid_, p, n, uv, tr);
+        beam_ok_ = section(beam_, beam_mid_, p, n, uv, tr);
     }
 };
 
