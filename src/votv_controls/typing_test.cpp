@@ -42,6 +42,14 @@ int main() {
     CHECK(e.update(1400, m, r, true, false, true) == 0);
     CHECK(e.update(2000, m, r, true, false, true) == 0);
     CHECK(e.update(2950, m, r, true, false, true) == 1);
+    // hold: on at once at a computer, stays on through movement and input, off when leaving or hold off
+    Idle hd; hd.s.hold = true;
+    CHECK(hd.update(0, l, r, true, true, true) == 1);
+    CHECK(hd.update(100, l3, r, true, true, true) == 0 && hd.typing);
+    CHECK(hd.update(200, l3, r, true, false, false) == -1);
+    CHECK(hd.update(300, l3, r, true, false, true) == 1);
+    hd.s.hold = false;
+    CHECK(hd.update(400, l, r, true, false, true) == -1);
     // key table: unique keys, sane values
     int n = 0;
     const KeyInfo* k = key_table(n);

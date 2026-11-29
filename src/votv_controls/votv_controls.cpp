@@ -25,6 +25,7 @@
 #include "hand_mesh.hpp"
 #include "typing.hpp"
 #include "menu_panel.hpp"
+#include "head_pose.hpp"
 #include "settings_rows.hpp"
 
 using namespace uevr;
@@ -343,14 +344,10 @@ public:
         }
     }
 
-    // Head pose in the world (cm, degrees): the two eye views UEVR computes, averaged. Places the settings menu.
+    // Head pose in the world: head_pose.hpp (UEVR's final eye views, indices 1/2).
     void on_post_calculate_stereo_view_offset(UEVR_StereoRenderingDeviceHandle, int view_index, float, UEVR_Vector3f* pos,
                                               UEVR_Rotatorf* rot, bool is_double) override {
-        if (pos == nullptr || rot == nullptr || is_double || view_index < 0 || view_index > 1) return;
-        std::scoped_lock lk(head_mtx_);
-        eye_[view_index] = {pos->x, pos->y, pos->z};
-        eye_yaw_[view_index] = rot->yaw;
-        head_t_ = now_ms();
+        head_.on_view(view_index, pos, rot, is_double);
     }
 
     // ---- in-headset settings menu (settings_menu.hpp rows/logic, menu_panel.hpp drawing) ----
@@ -551,7 +548,15 @@ public:
         V3h h; if (!head_pose(h, yaw)) return false;
         out = {h.x, h.y, h.z}; return true;
     }
+    // Shared head pose: UEVR's rendered eye views (head_pose.hpp); falls back to the panel's HMD-driven component or
+    // the game camera (menu_panel.hpp) when stereo isn't running.
     bool head_pose(V3h& out, float& yaw) {
+        headpose::Pose h;
+        if (head_.get(h)) {
+            out = {h.x, h.y, h.z}; yaw = h.yaw;
+            char b[64]; snprintf(b, sizeof b, "UEVR eye views, eyes %.1f cm apart", h.ipd_cm); yaw_src_ = b;
+            return true;
+        }
         handmesh::V3 l{};
         if (!panel_.head(l, yaw, yaw_src_)) return false;
         out = {l.x, l.y, l.z};
@@ -642,11 +647,9 @@ private:
     bool typing_log_{false};
     vmenu::Menu menu_;
     vpanel::Panel panel_;
-    std::mutex head_mtx_;
-    V3h eye_[2]{};
-    float eye_yaw_[2]{};
+    headpose::HeadPose head_;
     double laser_log_t_{0};
-    double head_t_{-1e9}, menu_save_due_{0};
+    double menu_save_due_{0};
     bool menu_act_tried_{false};
     double menu_prep_t_{0};
     std::string prep_err_;
@@ -808,6 +811,7 @@ private:
         hs.point_thumb = num("touch_point_thumb", hs.point_thumb);
         idle_.s.on = num("typing_on", 1) != 0 && hs.on;
         idle_.s.need_computer = num("typing_need_computer", 1) != 0;
+        idle_.s.hold = num("typing_hold", 0) != 0;
         idle_.s.idle_s = std::max(0.2f, num("typing_idle_s", idle_.s.idle_s));
         idle_.s.still_cm = std::max(0.2f, num("typing_still_cm", idle_.s.still_cm));
         idle_.s.wake_cm = std::max(idle_.s.still_cm, num("typing_wake_cm", idle_.s.wake_cm));

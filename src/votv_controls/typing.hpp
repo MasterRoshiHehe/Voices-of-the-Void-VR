@@ -27,6 +27,9 @@ struct Settings {
     float idle_s = 1.5f;        // typing_idle_s
     float still_cm = 1.5f;      // typing_still_cm: movement below this counts as lying still
     float wake_cm = 3.0f;       // typing_wake_cm: moving a controller this far from where it lay ends typing
+    // typing_hold (user 2026-11-29 19:18: "I can't really tweak the typing hands as I need to use the controller to do
+    // the settings"): hands stay in the typing pose at a computer whatever the controllers do, for tuning in the menu.
+    bool hold = false;
 };
 
 // Positions in metres (UEVR standing space).
@@ -40,11 +43,12 @@ public:
         const bool allowed = s.on && poses_ok && (at_computer || !s.need_computer);
         if (typing) {
             const float wake = s.wake_cm / 100.f;
-            if (!allowed || input || dist(l, lay_[0]) > wake || dist(r, lay_[1]) > wake) {
+            if (!allowed || (!s.hold && (input || dist(l, lay_[0]) > wake || dist(r, lay_[1]) > wake))) {
                 typing = false; reset(t_ms, l, r); return -1;
             }
             return 0;
         }
+        if (s.hold && allowed) { typing = true; lay_[0] = l; lay_[1] = r; return 1; }
         const float still = s.still_cm / 100.f;
         if (!have_ || input || !poses_ok || dist(l, ref_[0]) > still || dist(r, ref_[1]) > still) { reset(t_ms, l, r); return 0; }
         if (allowed && t_ms - since_ >= s.idle_s * 1000.0) {
