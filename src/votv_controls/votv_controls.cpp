@@ -304,6 +304,7 @@ private:
         for (int f = 0; f < 5; ++f) nums(("handsp_hold_" + std::string(fingers[f])).c_str(), hs.hold_deg[f], 3);
         nums("handsp_hold_thumb_swing", hs.hold_thumb_swing, 2);
         hs.thumb_src = (int)num("handsp_thumb_src", (float)hs.thumb_src);
+        hs.winding = (int)num("handsp_winding", (float)hs.winding);
         hs.thumb_bits_r = (uint16_t)num("handsp_thumb_bits_r", (float)hs.thumb_bits_r);
         hs.thumb_bits_l = (uint16_t)num("handsp_thumb_bits_l", (float)hs.thumb_bits_l);
         snap_turn_ = num("ctl_snap_turn", 0) != 0;     // 0 = smooth turn (default), 1 = UEVR snap turn
