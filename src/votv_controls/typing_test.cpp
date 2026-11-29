@@ -1,6 +1,7 @@
 // typing.hpp checks (no UEVR): idle detection and the key table.
 #include <cstdio>
 #include <set>
+#include <string>
 
 #include "typing.hpp"
 
@@ -16,6 +17,7 @@ int main() {
     CHECK(d.update(1000, l, r, true, false, true) == 0);
     CHECK(d.update(1600, l, r, true, false, true) == 1);
     CHECK(d.typing);
+    d.s.wake_move = true;
     // small drift below wake keeps typing
     P3 l2{0.02f, 0, 0};
     CHECK(d.update(1700, l2, r, true, false, true) == 0);
@@ -35,6 +37,14 @@ int main() {
     CHECK(d.update(9000, l3, r, true, false, false) == 0);
     d.s.need_computer = false;
     CHECK(d.update(9100, l3, r, true, false, false) == 1);
+    // default (wake_move off): a pose jump (Quest hand tracking) or lost poses keep typing; input ends it
+    Idle w;
+    CHECK(w.update(0, l, r, true, false, true) == 0);
+    CHECK(w.update(1600, l, r, true, false, true) == 1);
+    P3 far{0.4f, -0.2f, 0.3f};
+    CHECK(w.update(1700, far, far, true, false, true) == 0 && w.typing);
+    CHECK(w.update(1800, far, far, false, false, true) == 0 && w.typing);
+    CHECK(w.update(1900, far, far, true, true, true) == -1 && std::string(w.why) == "controller input");
     // slow drift above still_cm restarts the wait
     Idle e;
     CHECK(e.update(0, l, r, true, false, true) == 0);
@@ -49,7 +59,7 @@ int main() {
     CHECK(hd.update(200, l3, r, true, false, false) == -1);
     CHECK(hd.update(300, l3, r, true, false, true) == 1);
     hd.s.hold = false;
-    CHECK(hd.update(400, l, r, true, false, true) == -1);
+    CHECK(hd.update(400, l, r, true, true, true) == -1);   // the menu is open when hold is turned off
     // key table: unique keys, sane values
     int n = 0;
     const KeyInfo* k = key_table(n);

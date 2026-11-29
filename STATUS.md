@@ -121,6 +121,14 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 - Cursor visibility: the OS cursor isn't in UEVR's UI layer, so (a) the red D3D dot into UEVR's UI target now gets a typed RTV (the target is B8G8R8A8_TYPELESS, fmt 90; every earlier run logged `rtv FAILED`), scene-target dot skipped on the UI layer; (b) votv_menu_camera.lua's green UMG dot also attaches to a visible ui_FreeLayoutInventory_C in gameplay.
 - Live keys (scripts\votv_pointer.txt): `ptr_ui_screens` (1), `ptr_ui_top_left` (1), `ptr_ui_classes`.
 
+### 2026-11-29 Claude (typing-hands thread): typing no longer ends on controller movement (run 2026-11-29_20-07-40)
+- Report: hands "work for a bit and then they just kinda snaps out of my view". Log: both typing sessions ended ~4.3-4.6 s after
+  "typing on" (signal desk, coords layout) with no input logged, i.e. the typing_wake_cm movement check fired while the controllers lay
+  on the desk. Likely cause (not yet proven): the Quest switches to hand tracking a few seconds after the controllers go still, and the
+  controller pose jumps to the real hands.
+- Change: movement ends typing only with `typing_wake_move=1` (default 0, menu row "Moving ends typing"); lost poses no longer end it;
+  any button/trigger/stick, the menu or leaving the computer still do. "typing off" now logs why plus how far each controller moved.
+
 ### 2026-11-29 Claude (typing-hands thread): VR hands type on the in-game keyboard while the controllers lie still (not run in game)
 
 - User 18:40: put the controllers down at a computer, VR hands go over the in-game keyboard and press the keys typed on the real keyboard.

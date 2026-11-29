@@ -618,13 +618,16 @@ public:
                 API::get()->dispatch_lua_event("votv_type", b);
             }
             hands_.typing = true;
+            lay_l_ = l; lay_r_ = r;
             for (int vk = 0; vk < 256; ++vk) key_down_[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
             tip_sent_t_ = 0;
             event(std::string("typing on (controllers still ") + std::to_string(idle_.s.idle_s) + " s at a computer)");
         } else if (ch < 0) {
             hands_.typing = false;
             API::get()->dispatch_lua_event("votv_type", "off");
-            event("typing off");
+            char b[200]; snprintf(b, sizeof b, "typing off: %s (moved L %.1f R %.1f cm, poses %d)", idle_.why,
+                                  typing::dist(l, lay_l_) * 100, typing::dist(r, lay_r_) * 100, ok && !zero ? 1 : 0);
+            event(b);
         }
         if (!idle_.typing) return;
         if (t - tip_sent_t_ > 300) {
@@ -658,6 +661,7 @@ public:
 
 private:
     typing::Idle idle_;
+    typing::P3 lay_l_{}, lay_r_{};   // controller poses when typing started (for the "typing off" log)
     bool key_down_[256]{};
     double tip_sent_t_{0};
     bool typing_log_{false};
@@ -832,6 +836,7 @@ private:
         idle_.s.hold = num("typing_hold", 0) != 0;
         idle_.s.idle_s = std::max(0.2f, num("typing_idle_s", idle_.s.idle_s));
         idle_.s.still_cm = std::max(0.2f, num("typing_still_cm", idle_.s.still_cm));
+        idle_.s.wake_move = num("typing_wake_move", idle_.s.wake_move ? 1.f : 0.f) != 0;
         idle_.s.wake_cm = std::max(idle_.s.still_cm, num("typing_wake_cm", idle_.s.wake_cm));
         nums("typing_curl", hs.type_curl, 5);
         hs.type_press = num("typing_press", hs.type_press);
