@@ -190,14 +190,14 @@ public:
         const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
         for (int side = 0; side < 2; ++side) {
             const int f = hands_.flag(side);
-            const bool holding = f == 21 || f == 23, near = f == 22 || f == 23;
+            const bool holding = f == 21 || f == 23, at_holster = f == 22 || f == 23;
             const int logical = mapper_.s.left_handed ? 1 - side : side;
             if (holding) mapper_.trigger_action[logical] = "flashlight";
             if (holding != holster_holding_[side]) { holster_holding_[side] = holding; event(std::string("flashlight: ") + (side ? "right" : "left") + (holding ? " hand holds it, its trigger = flashlight" : " hand let go")); }
             const bool down = (p.buttons & bits[side]) != 0;
             if (down && !holster_grip_was_[side]) {
-                holster_masked_[side] = near;
-                if (near) {
+                holster_masked_[side] = at_holster;
+                if (at_holster) {
                     event(std::string("flashlight: ") + (side ? "right" : "left") + " grip at the holster (kept from the game)");
                     API::get()->dispatch_lua_event("votv_flash", side ? "grab 1" : "grab 0");
                 }
