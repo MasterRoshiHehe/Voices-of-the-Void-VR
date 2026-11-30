@@ -127,6 +127,10 @@ struct Settings {
     bool uevr_screen = true;      // ptr_screen_uevr=1: quad = UEVR's own UI quad (UI_Distance/Size/X/Y_Offset, read live); 0 = ptr_screen_* model
     bool follow_yaw = false;      // ptr_screen_follow_yaw=1: screen model follows head yaw (old model); 0 = pinned at activation
     float off_x = 0, off_y = 0;   // ptr_offset_x/y: UV trim (fraction of the screen), fallback only
+    // Cursor offsets set in the VR menu (user 2026-11-30: "cursor still extremely offset"), percent of the screen,
+    // + = right / up. Main menu (2D screen) and in-game cursor screens (pause menu, inventory) are set separately.
+    float menu_cur_x = 0, menu_cur_y = 0;   // ptr_menu_cursor_x/y
+    float game_cur_x = 0, game_cur_y = 0;   // ptr_game_cursor_x/y
     float scale = 1;              // ptr_scale: UV scale about the centre, fallback only
     bool ui_screens = true;       // ptr_ui_screens: also active on gameplay cursor screens (inventory) on UEVR's UI layer
     bool ui_top_left = true;      // ptr_ui_top_left: game client drawn 1:1 into the UI target's top-left (0 = stretched)
@@ -214,6 +218,8 @@ public:
         if (screen) hit = votv::hit_screen(*screen, origin, votv::forward_of(aq));
         if (hit) {
             votv::trim_uv(hit->u, hit->v, s_.off_x, s_.off_y, s_.scale);
+            hit->u += (twod ? s_.menu_cur_x : s_.game_cur_x) / 100.f;
+            hit->v -= (twod ? s_.menu_cur_y : s_.game_cur_y) / 100.f;
             hit->on_screen = hit->u >= 0 && hit->u <= 1 && hit->v >= 0 && hit->v <= 1;
         }
 
@@ -586,8 +592,11 @@ private:
         auto mt = fs::last_write_time(p, ec);
         auto cp = dir_ / "scripts" / "votv_controls.txt";
         auto mt2 = fs::last_write_time(cp, ec);
-        if (!first && mt == settings_mtime_ && mt2 == controls_mtime_) return;
-        settings_mtime_ = mt; controls_mtime_ = mt2;
+        auto up = dir_ / "votv_controls_user.txt";   // the VR menu's values (win over the shipped file)
+        auto mt3 = fs::last_write_time(up, ec);
+        if (ec) mt3 = {};
+        if (!first && mt == settings_mtime_ && mt2 == controls_mtime_ && mt3 == user_mtime_) return;
+        settings_mtime_ = mt; controls_mtime_ = mt2; user_mtime_ = mt3;
         Settings n;
         auto kv = parse_kv(p);
         auto f = [&](const char* k, float& v) { auto it = kv.find(k); if (it != kv.end()) try { v = std::stof(it->second); } catch (...) {} };
@@ -630,8 +639,14 @@ private:
         auto ckv = parse_kv(cp);
         auto lh = ckv.find("ctl_left_handed");
         n.left_handed = lh != ckv.end() && (lh->second == "1" || lh->second == "true");
+        for (auto& [k, v] : parse_kv(up)) if (k.rfind("ptr_menu_cursor_", 0) == 0 || k.rfind("ptr_game_cursor_", 0) == 0) ckv[k] = v;
+        auto cf = [&](const char* k, float& v) { auto it = ckv.find(k); if (it != ckv.end()) try { v = std::stof(it->second); } catch (...) {} };
+        cf("ptr_menu_cursor_x", n.menu_cur_x); cf("ptr_menu_cursor_y", n.menu_cur_y);
+        cf("ptr_game_cursor_x", n.game_cur_x); cf("ptr_game_cursor_y", n.game_cur_y);
         if (n.calibrate && !s_.calibrate) { calib_n_ = 0; log("calibration: started; point at the screen's top-left corner and pull the trigger"); }
         s_ = n;
+        log("settings: cursor offset main menu %+.1f%% right %+.1f%% up, pause menu/inventory %+.1f%% right %+.1f%% up (VR menu, votv_controls_user.txt)",
+            n.menu_cur_x, n.menu_cur_y, n.game_cur_x, n.game_cur_y);
         log("settings: uevr_screen=%d trim %.3f,%.3f x%.3f enabled=%d calibrate=%d click=%d distance=%.2f width=%.2f aspect=%.3f up=%.2f right=%.2f dot=%d left_handed=%d (%s)",
             (int)n.uevr_screen, n.off_x, n.off_y, n.scale, (int)n.enabled, (int)n.calibrate, (int)n.click, n.screen.distance, n.screen.width, n.screen.aspect, n.screen.offset_up, n.screen.offset_right,
             n.dot_px, (int)n.left_handed, kv.empty() ? "defaults, no votv_pointer.txt" : "votv_pointer.txt");
@@ -654,7 +669,7 @@ private:
     fs::path dir_;
     std::ofstream trace_;
     Settings s_;
-    fs::file_time_type settings_mtime_{}, controls_mtime_{};
+    fs::file_time_type settings_mtime_{}, controls_mtime_{}, user_mtime_{};
     double settings_t_ = 0, hit_log_t_ = 0, wheel_t_ = 0;
     UEVR_ActionHandle trigger_action_{};
     votv::Hysteresis trigger_;

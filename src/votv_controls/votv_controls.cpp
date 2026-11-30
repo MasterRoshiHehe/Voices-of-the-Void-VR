@@ -132,7 +132,7 @@ public:
         struct ModTime { VotvControls* p; double t0; ~ModTime() { p->perf_mod_ms(now_ms() - t0); } } mod_time{this, t};
         if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
-        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); check_cursor_screen(); }
+        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); check_cursor_screen(); check_main_menu_screen(); }
         if (t - uevr_check_t_ > 1000) { uevr_check_t_ = t; enforce_uevr_values(); }
         if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str()); }
 
@@ -482,6 +482,12 @@ public:
                 r.def = v == "true" ? 1.f : (v == "false" ? 0.f : (float)atof(v.c_str()));
             } catch (...) {}
         }
+        // Main menu screen rows not set by the user show the HUD's current value (the menu uses it until changed)
+        for (auto& m : kMainMenuScreen) {
+            auto* r = menu_.row_for_key(m.key);
+            if (r == nullptr || menu_.store.user.count(m.key)) continue;
+            try { r->def = (float)atof(API::VR::get_mod_value<std::string>(m.uevr).c_str()); } catch (...) {}
+        }
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
         menu_place();
@@ -733,6 +739,8 @@ private:
     int computer_aim_{0};
     bool computer_view_{false};
     bool cursor_screen_{false};   // votv_pointer active on UEVR's UI layer (pause menu, inventory) in stereo
+    bool mm_screen_{false};       // UEVR 2D screen (main menu) on: main-menu screen placement applied
+    std::map<std::string, std::string> mm_saved_;   // UEVR UI_* values (HUD placement) saved while the main-menu placement is on
     bool ui_still_{true};         // ctl_ui_still: game aim (0) while a cursor screen is open, so its UEVR screen stays put
     double computer_check_t_{0};
     std::string blocked_{"start"};
@@ -1062,6 +1070,44 @@ private:
         uevr_check_t_ = 0;  // apply the aim change on this tick
         event(std::string("cursor screen ") + (now ? "open (pause menu / inventory)" : "closed") + ", aim " +
               std::to_string(now && ui_still_ ? 0 : aim_method_) + (now && !ui_still_ ? " (ctl_ui_still=0: screen follows the aim)" : ""));
+    }
+
+    // Main menu screen placement (user 2026-11-30: "the main menu is offset differently than the HUD"). The main menu
+    // runs in UEVR's 2D screen mode (votv_menu_camera.lua), which shows the game on the same UEVR UI quad as the HUD
+    // (UI_Distance/UI_Size/UI_X_Offset/UI_Y_Offset). While the 2D screen is on, the main-menu values the user set
+    // (Game HUD and pause menu > Main menu screen) replace the HUD's; the HUD's values come back when it goes off.
+    // Unset main-menu values leave that UEVR value alone. votv_pointer reads UI_* live, so its ray follows.
+    struct MmKey { const char* key; const char* uevr; };
+    static constexpr MmKey kMainMenuScreen[] = {
+        {"mm_ui_distance", "UI_Distance"}, {"mm_ui_size", "UI_Size"}, {"mm_ui_x", "UI_X_Offset"}, {"mm_ui_y", "UI_Y_Offset"}};
+    void check_main_menu_screen() {
+        bool twod = false;
+        try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+        if (twod == mm_screen_) return;
+        mm_screen_ = twod;
+        std::string parts;
+        if (twod) {
+            mm_saved_.clear();
+            for (auto& m : kMainMenuScreen) {
+                std::string old;
+                try { old = API::VR::get_mod_value<std::string>(m.uevr); } catch (...) { continue; }
+                const std::string v = menu_.store.user.count(m.key) ? menu_.store.get(m.key, "") : std::string();
+                if (v.empty()) { parts += std::string(" ") + m.uevr + " " + old + " (HUD value, main-menu value not set)"; continue; }
+                mm_saved_[m.uevr] = old;
+                const std::string val = vmenu::fmt_num((float)atof(v.c_str()));
+                API::get()->param()->vr->set_mod_value(m.uevr, val.c_str());
+                parts += std::string(" ") + m.uevr + " " + old + "->" + val;
+            }
+            event("main menu screen: 2D screen on, placement" + parts);
+        } else {
+            for (auto& [k, v] : mm_saved_) {
+                API::get()->param()->vr->set_mod_value(k.c_str(), v.c_str());
+                parts += " " + k + "=" + v;
+            }
+            mm_saved_.clear();
+            event("main menu screen: 2D screen off, HUD placement back:" + (parts.empty() ? std::string(" (nothing changed)") : parts));
+            apply_uevr_keys("");   // the HUD values set in this menu win over whatever was saved
+        }
     }
 
     void enforce_uevr_values() {

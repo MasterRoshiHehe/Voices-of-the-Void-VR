@@ -248,3 +248,10 @@ perf_log=1
 perf_hitch_ms=30
 hand_gpcm_cache=1
 diag_probes=0
+# Main menu screen (VR menu: Game HUD and pause menu > Main menu screen). Unset = the main menu uses the HUD's UEVR UI values.
+# mm_ui_distance / mm_ui_size / mm_ui_x / mm_ui_y (metres) replace UI_Distance / UI_Size / UI_X_Offset / UI_Y_Offset while the main menu shows.
+# Cursor offsets, percent of the screen, + = right / up (read by votv_pointer.dll): main menu and pause menu/inventory separately.
+ptr_menu_cursor_x=0
+ptr_menu_cursor_y=0
+ptr_game_cursor_x=0
+ptr_game_cursor_y=0
