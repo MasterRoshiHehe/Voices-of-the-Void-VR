@@ -160,12 +160,22 @@ int main() {
     }
     // no floating carry: the game carries something the hand didn't take
     {
-        // far (plain E from afar): dropped once the grace after entering idle is over, then at most every 300 ms
+        // far (plain E from afar, e.g. a short grip on the ATV): dropped at once, then at most every 300 ms
         Run r; In in; in.grabbing = true;
-        Out o = r.tick(in); CHECK(!o.drop_now);
+        Out o = r.tick(in); CHECK(o.drop_now);
         int drops = 0;
-        for (int i = 0; i < 40; ++i) { o = r.tick(in); if (o.drop_now) ++drops; }
-        CHECK(drops == 1 && r.m.state() == St::Idle);
+        for (int i = 0; i < 20; ++i) { o = r.tick(in); if (o.drop_now) ++drops; }
+        CHECK(drops == 0 && r.m.state() == St::Idle);
+        // right after our own drop tap the game gets 250 ms to let go before we drop again
+        {
+            Run q; In a; a.grip = true; a.at_palm = true;
+            q.tick(a); a.at_palm = false;
+            for (int i = 0; i < 20; ++i) q.tick(a);
+            a.grabbing = true; q.tick(a); CHECK(q.m.state() == St::Hold);
+            a.grip = false; for (int i = 0; i < 8; ++i) q.tick(a);
+            CHECK(q.m.state() == St::Idle);
+            o = q.tick(a); CHECK(!o.drop_now);
+        }
         // grip layer held (Pass): left alone until the grip is let go
         Run p; In g; g.grip = true; g.layer = true; p.tick(g); CHECK(p.m.state() == St::Pass);
         g.grabbing = true; for (int i = 0; i < 40; ++i) { o = p.tick(g); CHECK(!o.drop_now); }

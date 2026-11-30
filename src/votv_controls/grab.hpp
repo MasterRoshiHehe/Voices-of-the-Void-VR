@@ -283,6 +283,7 @@ public:
         };
         auto go = [&](St n, const std::string& why) {
             o.event = std::string("grab: ") + name(st_) + " -> " + name(n) + (why.empty() ? "" : " (" + why + ")");
+            after_drop_ = st_ == St::Drop;
             st_ = n; t0_ = in.t; e_sent_ = false;
         };
 
@@ -296,7 +297,7 @@ public:
         // a carry the hand did not start: into the hand when the gripping hand is at it, else the game drops it
         // (grace after our own drop tap so the game's drop can land first)
         const bool ours = st_ == St::Tap || st_ == St::Wait || st_ == St::Hold || st_ == St::Pull || st_ == St::Catch || st_ == St::Drop;
-        if (in.grabbing && !ours && !s.far_carry && !(st_ == St::Idle && in.t - t0_ < 250) && st_ != St::Pass) {
+        if (in.grabbing && !ours && !s.far_carry && !(st_ == St::Idle && after_drop_ && in.t - t0_ < 250) && st_ != St::Pass) {
             if (in.heavy) {
                 if (!in.foreign_near) { o.drop_now = true; o.event = "grab: the game drags a heavy object you are not touching: dropped"; }
             } else if (in.grip && in.foreign_near && s.on && st_ != St::Idle) {
@@ -396,7 +397,7 @@ public:
 private:
     St st_ = St::Idle;
     double t0_ = 0, tap_t_ = 0, drop_t_ = -1e9;
-    bool grip_was_ = false, e_down_ = false, e_sent_ = false, far_ = false;
+    bool grip_was_ = false, e_down_ = false, e_sent_ = false, far_ = false, after_drop_ = false;
 };
 
 }  // namespace grab
