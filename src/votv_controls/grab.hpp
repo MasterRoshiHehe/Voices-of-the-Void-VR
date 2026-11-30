@@ -209,6 +209,7 @@ struct Settings {
     bool pull_palm = true;        // pull_palm: 1 = aim pulls with the palm, 0 = the controller's pointing ray (old)
     float pull_cone_deg = 12;     // pull_cone_deg: how far off the palm's line an object may be
     float pull_range_cm = 200;    // pull_range_cm: farthest pull (the game's own look reach is 200 cm, armLength)
+    float pull_face_deg = 60;     // pull_face_deg: palm must face away from the eyes within this angle to aim
     bool pull_hl = true;          // pull_highlight: show the game's HUD bracket on the pull candidate
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp

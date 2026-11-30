@@ -92,7 +92,7 @@ public:
 
         // palm aim (pull candidate) while idle and not already gripping
         const bool can_scan = m.s.pull && m.s.pull_palm && m.state() == grab::St::Idle && !grip_was_ && !in.blocked && !in.abort && !in.grabbing && have_hand;
-        if (can_scan) scan(pawn, palm, fz, t); else if (m.state() != grab::St::Armed) cand_a_ = cand_c_ = nullptr;
+        if (can_scan) scan(pawn, palm, fz, t, have_head ? &hd : nullptr); else if (m.state() != grab::St::Armed) cand_a_ = cand_c_ = nullptr;
         API::UObject* look = pawn ? obj_prop(pawn, L"lookAtActor") : nullptr;
         const bool cand_seen = cand_a_ != nullptr && look == cand_a_;   // the game's own trace reaches it (not behind a wall)
 
@@ -330,7 +330,16 @@ private:
                 const float back = std::min(dl, std::max(30.f, r + 15.f));
                 const V3 s = dl > 1e-3f ? o + d * (back / dl) : hd;
                 snprintf(b, sizeof b, "%.2f %.2f %.2f %.2f %.2f %.2f", s.x, s.y, s.z, o.x, o.y, o.z);
-            } else snprintf(b, sizeof b, "hand %.2f %.2f %.2f", o.x, o.y, o.z);
+            } else {
+                // far (pull): the ray starts just in front of the prop on the palm side, not at the controller (run
+                // 19:14: from the controller, through the palm, the game lost the target during the flick and the E tap
+                // found nothing). The candidate is only offered when the game's own trace reached it from the hand.
+                V3 d = palm - o;
+                const float dl = std::sqrt(d.dot(d));
+                const float back = std::min(dl, std::max(30.f, r + 15.f));
+                const V3 s = dl > 1e-3f ? o + d * (back / dl) : palm;
+                snprintf(b, sizeof b, "%.2f %.2f %.2f %.2f %.2f %.2f", s.x, s.y, s.z, o.x, o.y, o.z);
+            }
             API::get()->dispatch_lua_event("votv_aim", b);
             aiming_ = true;
             return;
@@ -341,11 +350,19 @@ private:
 
     // Palm aim: the loose prop nearest the palm's line (palm normal = hand mesh -Z), out of reach and within
     // pull_range_cm. Same overlap query and prop rules as the hand pick-up (the game's obj_phys type, loose_prop).
-    void scan(API::UObject* pawn, V3 palm, V3 up, double t) {
+    // Only while the palm faces away from the eyes (within pull_face_deg of the head-to-palm line): run 19:14 had a
+    // candidate almost all the time with the controller held normally (palm sideways), which kept the game's look ray
+    // off where the controller pointed.
+    void scan(API::UObject* pawn, V3 palm, V3 up, double t, const V3* head) {
         if (t - scan_t_ < 50) { if (!alive(cand_a_) || !alive(cand_c_)) cand_a_ = cand_c_ = nullptr; return; }   // 20 scans a second
         scan_t_ = t;
         cand_a_ = cand_c_ = nullptr;
         const V3 n = up * -1.f;
+        if (head != nullptr) {
+            const V3 away = palm - *head;
+            const float l = std::sqrt(away.dot(away));
+            if (l > 1.f && n.dot(away) / l < std::cos(m.s.pull_face_deg * grab::kDeg)) return;
+        }
         const float half = std::max(10.f, m.s.pull_range_cm * 0.5f);
         Call c(ksl(), L"SphereOverlapComponents");
         static uint8_t types[1] = {3};
