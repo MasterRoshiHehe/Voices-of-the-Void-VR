@@ -48,6 +48,8 @@ inline void build_rows(Menu& m) {
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
+    link("main", "Eating", "eat", "Eating mod: hold food to your mouth to take a bite.");
+    link("main", "Tearing packets", "tear", "Tear mod: hold a packet (MRE, medkit pack) in one hand, grip it with the other and pull apart to rip it open.");
     link("main", "Notes", "notes", "World notes mod: a note's text printed on the paper you hold, no reading menu needed.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
@@ -137,6 +139,18 @@ inline void build_rows(Menu& m) {
     num("hud", "Up / down", "uevr.UI_Y_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD up, less down.");
     tog("hud", "Follow head", "uevr.UI_FollowView", 0, "On keeps the HUD in front of your face as you turn your head. Off leaves it where it is (comfort default).");
     tog("hud", "Pause menu stays put", "ctl_ui_still", 1, "On: the pause menu and inventory stay fixed in place while open. Off: they turn with your head (old way).");
+    num("hud", "Cursor sideways", "ptr_game_cursor_x", 0, -50, 50, 0.5f, "%.1f %%", "Pause menu and inventory only: more moves the cursor right of where you point, less left (percent of the screen width).");
+    num("hud", "Cursor up / down", "ptr_game_cursor_y", 0, -50, 50, 0.5f, "%.1f %%", "Pause menu and inventory only: more moves the cursor up from where you point, less down (percent of the screen height).");
+    link("hud", "Main menu screen", "mainmenu", "Where the main menu sits and its cursor, separate from the HUD.");
+
+    // ---- main menu (UEVR 2D screen): own placement + cursor offset (votv_controls check_main_menu_screen, votv_pointer)
+    page("mainmenu", "Main menu screen", "hud");
+    num("mainmenu", "Distance", "mm_ui_distance", 2, 0.5f, 6, 0.1f, "%.1f m", "How far away the main menu screen is. Shown next time the main menu is open (this menu can't open there).");
+    num("mainmenu", "Size", "mm_ui_size", 2, 0.5f, 6, 0.1f, "%.1f m", "How big the main menu screen is. Shown next time the main menu is open.");
+    num("mainmenu", "Sideways", "mm_ui_x", 0, -2, 2, 0.02f, "%.2f m", "More moves the main menu right, less left. Shown next time the main menu is open.");
+    num("mainmenu", "Up / down", "mm_ui_y", 0, -2, 2, 0.02f, "%.2f m", "More moves the main menu up, less down. Shown next time the main menu is open.");
+    num("mainmenu", "Cursor sideways", "ptr_menu_cursor_x", 0, -50, 50, 0.5f, "%.1f %%", "Main menu only: more moves the cursor right of where you point, less left (percent of the screen width).");
+    num("mainmenu", "Cursor up / down", "ptr_menu_cursor_y", 0, -50, 50, 0.5f, "%.1f %%", "Main menu only: more moves the cursor up from where you point, less down (percent of the screen height).");
 
     // ---- flashlight mod (votv_hands.lua)
     page("flash", "Flashlight", "main");
@@ -290,6 +304,28 @@ inline void build_rows(Menu& m) {
     num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
     num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
 
+    // ---- eating mod (eat.hpp / eat_game.hpp): food held at the mouth = the game's Use (a bite)
+    page("eat", "Eating", "main");
+    tog("eat", "Eat at the mouth", "eat_on", 1, "On: hold food in your hand and bring it to your mouth: you take a bite (the game's own eating, same as Use). Off: eat the flat way.");
+    num("eat", "Mouth reach", "eat_mouth_cm", 10, 2, 40, 1, "%.0f cm", "How close the food must come to your mouth. More: bites start further from the face.");
+    num("eat", "Mouth forward", "eat_fwd_cm", 6, -20, 30, 1, "%.0f cm", "Where your mouth is: this far in front of your eyes.");
+    num("eat", "Mouth down", "eat_down_cm", 9, -10, 30, 1, "%.0f cm", "Where your mouth is: this far below your eyes.");
+    num("eat", "Wait before bite", "eat_hold_ms", 300, 0, 3000, 50, "%.0f ms", "How long the food must stay at your mouth before the first bite, so passing it by your face does nothing.");
+    num("eat", "Time between bites", "eat_bite_ms", 1000, 200, 5000, 100, "%.0f ms", "Keep the food at your mouth and you take another bite this often.");
+    tog("eat", "Vibrate", "eat_haptic", 0, "A short buzz in the hand on each bite.");
+    pct("eat", "Vibration strength", "eat_haptic_amp", 0.3f, "Strength of the bite buzz.");
+    { Row& r = tog("eat", "Log eating", "eat_log", 1, "Writes each bite and the hunger before and after to the log (for bug reports)."); r.dev = true; }
+    // ---- tear mod (tear.hpp / tear_game.hpp): packet pulled apart with both hands = the game's Use (open)
+    page("tear", "Tearing packets", "main");
+    tog("tear", "Tear with both hands", "tear_on", 1, "On: hold a packet (MRE, medkit pack) in one hand, grip it with the other hand and pull your hands apart: it stretches, then rips and the contents fall out. Off: open it the flat way.");
+    num("tear", "Second hand reach", "tear_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your free hand must be to the packet for its grip to take hold of it.");
+    num("tear", "Pull distance", "tear_pull_cm", 12, 2, 60, 1, "%.0f cm", "How far further apart your hands must go (from where they were when you took hold) to stretch it fully.");
+    num("tear", "Resistance time", "tear_hold_ms", 900, 0, 5000, 50, "%.0f ms", "How long you must keep it fully stretched before it gives way. Easing off makes it build back up.");
+    pct("tear", "Stretch look", "tear_stretch", 0.25f, "How much longer the packet looks while you pull it. 0 = it does not stretch.");
+    tog("tear", "Vibrate", "tear_haptic", 1, "Both hands buzz harder the more it is stretched, and once when it rips.");
+    pct("tear", "Vibration strength", "tear_haptic_amp", 0.4f, "Strength of the stretch and rip buzz.");
+    { Row& r = tog("tear", "Log tearing", "tear_log", 1, "Writes each grip, let-go and rip with the hand distances to the log (for bug reports)."); r.dev = true; }
+
     // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper
     page("notes", "Notes", "main");
     tog("notes", "Text on paper", "notes_on", 1, "On: when you hold a note, paper, clipboard or notebook, its page is printed on the paper. Off: paper looks as in the flat game.");
@@ -312,7 +348,7 @@ inline void build_rows(Menu& m) {
     link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Shoulder backpack", "grab_stash", "Let go of a held object over either shoulder to put it in your backpack.");
-    link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
+    link("grab", "Both hands", "grab_hands", "Pick up and pull with either hand, hold an object with both hands, swap hands.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
     pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
     { Row& r = num("grab", "Key tap length", "grab_tap_ms", 60, 20, 300, 10, "%.0f ms", "How long the mod holds the game's use key for a pick-up or drop."); r.dev = true; }
@@ -328,6 +364,12 @@ inline void build_rows(Menu& m) {
     num("grab_hold", "Roll", "grab_obj_roll", 0, -180, 180, 5, "%.0f deg", "Rolls a held object around your fingers' direction.");
     num("grab_hold", "Hand pose", "grab_hand_pose", 0, 0, 2, 1, "%.0f", "0 = automatic (fingers close by the object's size, a fist on handles), 1 = always a fist, 2 = the curl below.");
     pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
+    link("grab_hold", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
+
+    page("grab_hands", "Both hands", "grab");
+    tog("grab_hands", "Either hand", "grab_either_hand", 1, "On: both hands pick up and pull objects. Off: only your main hand does; the other grip is just the button layer.");
+    tog("grab_hands", "Hold with both hands", "grab_two_hand", 1, "On: while one hand holds an object, grip it with the other hand too and both hands move and turn it. Let go with the first hand and the other hand keeps it (swap hands).");
+    num("grab_hands", "Second hand reach", "grab_two_reach_cm", 12, 2, 40, 1, "%.0f cm", "How close the second palm must be to the held object for its grip to join. More joins from further away.");
 
     page("grab_stash", "Shoulder backpack", "grab");
     tog("grab_stash", "Shoulder backpack", "stash_on", 1, "On: hold an object, reach over either shoulder (you feel a buzz) and let go: it goes into your backpack. Off: it just drops there.");
@@ -355,7 +397,7 @@ inline void build_rows(Menu& m) {
     tog("grab_catch", "Floating carry", "grab_far_carry", 0, "Off: the game may only carry what your hand holds; anything it picks up from afar (floating in front of you) is dropped at once. On: the flat game's floating carry comes back.");
     num("grab_catch", "Take-over distance", "grab_adopt_cm", 25, 5, 60, 5, "%.0f cm", "If the game picks something up this close to your gripping hand, it goes into your hand instead of being dropped.");
 
-    page("grab_pose", "Grab poses", "grab");
+    page("grab_pose", "Grab poses", "grab_hold");
     pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");
     pct("grab_pose", "Big object curl", "grab_curl_large", 0.3f, "How far the fingers close around a big object (a box). Less opens the hand more.");
     num("grab_pose", "Small size", "grab_size_small", 1.5f, 0.5f, 10, 0.5f, "%.1f cm", "Objects this thick or thinner get the small curl (half-size of the object's middle side).");

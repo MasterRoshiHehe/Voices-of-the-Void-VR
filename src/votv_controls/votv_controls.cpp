@@ -31,6 +31,8 @@
 #include "grab_game.hpp"
 #include "door_game.hpp"
 #include "notes_game.hpp"
+#include "eat_game.hpp"
+#include "tear_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -103,6 +105,9 @@ public:
         };
         doors_.event = [this](const std::string& e) { event(e); };
         notes_.event = [this](const std::string& e) { event(e); };
+        eat_.event = [this](const std::string& e) { event(e); };
+        eat_.head_rot = grab_.head_rot;   // eye midpoint + yaw/pitch for the mouth point
+        tear_.event = [this](const std::string& e) { event(e); };
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
@@ -132,7 +137,7 @@ public:
         struct ModTime { VotvControls* p; double t0; ~ModTime() { p->perf_mod_ms(now_ms() - t0); } } mod_time{this, t};
         if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
-        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); check_cursor_screen(); }
+        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); check_cursor_screen(); check_main_menu_screen(); }
         if (t - uevr_check_t_ > 1000) { uevr_check_t_ = t; enforce_uevr_values(); }
         if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str()); }
 
@@ -171,6 +176,7 @@ public:
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
             grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
             doors_.release_all();
+            tear_.release(hands_, grab_.active_side(use_side));
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
@@ -184,6 +190,9 @@ public:
         // reaches hand pickup or the game's E
         doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
+        eat_.tick(t, grab_.active_side(use_side), menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
+        // packet in one hand, other hand grips it and pulls: the game's Use = torn open (tear_game.hpp)
+        tear_.tick(p, raw_buttons, t, grab_.active_side(use_side), menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);   // the hand that carries it (either hand)
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
@@ -482,6 +491,14 @@ public:
                 r.def = v == "true" ? 1.f : (v == "false" ? 0.f : (float)atof(v.c_str()));
             } catch (...) {}
         }
+        // Main menu screen rows not set by the user show the HUD's current value (the menu uses it until changed)
+        for (auto& r : menu_.rows) {
+            if (menu_.store.user.count(r.key)) continue;
+            for (auto& m : kMainMenuScreen) {
+                if (r.key != m.key) continue;
+                try { r.def = (float)atof(API::VR::get_mod_value<std::string>(m.uevr).c_str()); } catch (...) {}
+            }
+        }
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
         menu_place();
@@ -700,8 +717,11 @@ private:
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
     grabgame::GrabGlue grab_;
+    std::string hands_cfg_;   // last logged either-hand / both-hands settings
     doorgame::DoorGlue doors_;
     notesgame::NoteGlue notes_;
+    eatgame::EatGlue eat_;
+    teargame::TearGlue tear_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -733,6 +753,8 @@ private:
     int computer_aim_{0};
     bool computer_view_{false};
     bool cursor_screen_{false};   // votv_pointer active on UEVR's UI layer (pause menu, inventory) in stereo
+    bool mm_screen_{false};       // UEVR 2D screen (main menu) on: main-menu screen placement applied
+    std::map<std::string, std::string> mm_saved_;   // UEVR UI_* values (HUD placement) saved while the main-menu placement is on
     bool ui_still_{true};         // ctl_ui_still: game aim (0) while a cursor screen is open, so its UEVR screen stays put
     double computer_check_t_{0};
     std::string blocked_{"start"};
@@ -929,6 +951,14 @@ private:
             g.adopt_cm = std::clamp(num("grab_adopt_cm", g.adopt_cm), 1.f, 100.f);
             g.catch_ms = std::clamp(num("pull_catch_ms", g.catch_ms), 0.f, 3000.f);
             g.pull_face_deg = std::clamp(num("pull_face_deg", g.pull_face_deg), 10.f, 90.f);
+            g.either_hand = num("grab_either_hand", 1) != 0;
+            g.two_hand = num("grab_two_hand", 1) != 0;
+            g.two_reach_cm = std::clamp(num("grab_two_reach_cm", g.two_reach_cm), 2.f, 40.f);
+            {
+                char b[160];
+                snprintf(b, sizeof b, "grab: either hand %s, both hands %s (join within %.0f cm)", g.either_hand ? "on" : "off", g.two_hand ? "on" : "off", g.two_reach_cm);
+                if (hands_cfg_ != b) { hands_cfg_ = b; event(b); }
+            }
             grab_.log_probe = num("grab_log", 1) != 0;
             {   // shoulder backpack (shoulder.hpp): grip released over a shoulder = into the game's inventory
                 auto& z = grab_.zones.s;
@@ -996,6 +1026,41 @@ private:
             log("notes (effective): on=%d text=%.2fcm min=%.2fcm fit=%d margin=%.2f top=%.2f turn=%d mirror=%d flip=%d lift=%.2fcm ink=%.2f log=%d",
                 n.on, n.text_cm, n.min_text_cm, n.fit, n.margin, n.top, n.turn * 90, n.mirror, n.flip, n.lift_cm, n.ink, n.log);
         }
+        {   // eating: food held at the mouth (eat.hpp Settings)
+            auto& e = eat_.s;
+            e.on = num("eat_on", 1) != 0;
+            e.mouth_cm = std::clamp(num("eat_mouth_cm", 10), 2.f, 40.f);
+            e.fwd_cm = std::clamp(num("eat_fwd_cm", 6), -20.f, 30.f);
+            e.down_cm = std::clamp(num("eat_down_cm", 9), -10.f, 30.f);
+            e.hold_ms = std::clamp(num("eat_hold_ms", 300), 0.f, 3000.f);
+            e.bite_ms = std::clamp(num("eat_bite_ms", 1000), 200.f, 5000.f);
+            e.haptic = num("eat_haptic", 0) != 0;
+            e.haptic_amp = std::clamp(num("eat_haptic_amp", 0.3f), 0.f, 1.f);
+            e.log = num("eat_log", 1) != 0;
+            {   // eat_foods=class,class (text, not a menu row)
+                auto pos = text.find("eat_foods=");
+                if (pos != std::string::npos) { pos += 10; auto end = text.find('\n', pos); e.foods = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
+            }
+            log("eat (effective): on=%d mouth=%.0fcm point=%.0fcm forward %.0fcm down hold=%.0fms bite=%.0fms haptic=%d log=%d foods=%s",
+                e.on, e.mouth_cm, e.fwd_cm, e.down_cm, e.hold_ms, e.bite_ms, e.haptic, e.log, e.foods.c_str());
+        }
+        {   // tearing packets open with both hands (tear.hpp Settings)
+            auto& e = tear_.s;
+            e.on = num("tear_on", 1) != 0;
+            e.reach_cm = std::clamp(num("tear_reach_cm", 10), 2.f, 40.f);
+            e.pull_cm = std::clamp(num("tear_pull_cm", 12), 2.f, 60.f);
+            e.hold_ms = std::clamp(num("tear_hold_ms", 900), 0.f, 5000.f);
+            e.stretch = std::clamp(num("tear_stretch", 0.25f), 0.f, 1.f);
+            e.haptic = num("tear_haptic", 1) != 0;
+            e.haptic_amp = std::clamp(num("tear_haptic_amp", 0.4f), 0.f, 1.f);
+            e.log = num("tear_log", 1) != 0;
+            {   // tear_items=class,class (text, not a menu row)
+                auto pos = text.find("tear_items=");
+                if (pos != std::string::npos) { pos += 11; auto end = text.find('\n', pos); e.items = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
+            }
+            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f log=%d items=%s",
+                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.log, e.items.c_str());
+        }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)
             const bool pl = num("perf_log", 1) != 0; const float ph = std::clamp(num("perf_hitch_ms", 30), 15.f, 200.f);
@@ -1062,6 +1127,44 @@ private:
         uevr_check_t_ = 0;  // apply the aim change on this tick
         event(std::string("cursor screen ") + (now ? "open (pause menu / inventory)" : "closed") + ", aim " +
               std::to_string(now && ui_still_ ? 0 : aim_method_) + (now && !ui_still_ ? " (ctl_ui_still=0: screen follows the aim)" : ""));
+    }
+
+    // Main menu screen placement (user 2026-11-30: "the main menu is offset differently than the HUD"). The main menu
+    // runs in UEVR's 2D screen mode (votv_menu_camera.lua), which shows the game on the same UEVR UI quad as the HUD
+    // (UI_Distance/UI_Size/UI_X_Offset/UI_Y_Offset). While the 2D screen is on, the main-menu values the user set
+    // (Game HUD and pause menu > Main menu screen) replace the HUD's; the HUD's values come back when it goes off.
+    // Unset main-menu values leave that UEVR value alone. votv_pointer reads UI_* live, so its ray follows.
+    struct MmKey { const char* key; const char* uevr; };
+    static constexpr MmKey kMainMenuScreen[] = {
+        {"mm_ui_distance", "UI_Distance"}, {"mm_ui_size", "UI_Size"}, {"mm_ui_x", "UI_X_Offset"}, {"mm_ui_y", "UI_Y_Offset"}};
+    void check_main_menu_screen() {
+        bool twod = false;
+        try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+        if (twod == mm_screen_) return;
+        mm_screen_ = twod;
+        std::string parts;
+        if (twod) {
+            mm_saved_.clear();
+            for (auto& m : kMainMenuScreen) {
+                std::string old;
+                try { old = API::VR::get_mod_value<std::string>(m.uevr); } catch (...) { continue; }
+                const std::string v = menu_.store.user.count(m.key) ? menu_.store.get(m.key, "") : std::string();
+                if (v.empty()) { parts += std::string(" ") + m.uevr + " " + old + " (HUD value, main-menu value not set)"; continue; }
+                mm_saved_[m.uevr] = old;
+                const std::string val = vmenu::fmt_num((float)atof(v.c_str()));
+                API::get()->param()->vr->set_mod_value(m.uevr, val.c_str());
+                parts += std::string(" ") + m.uevr + " " + old + "->" + val;
+            }
+            event("main menu screen: 2D screen on, placement" + parts);
+        } else {
+            for (auto& [k, v] : mm_saved_) {
+                API::get()->param()->vr->set_mod_value(k.c_str(), v.c_str());
+                parts += " " + k + "=" + v;
+            }
+            mm_saved_.clear();
+            event("main menu screen: 2D screen off, HUD placement back:" + (parts.empty() ? std::string(" (nothing changed)") : parts));
+            apply_uevr_keys("");   // the HUD values set in this menu win over whatever was saved
+        }
     }
 
     void enforce_uevr_values() {
