@@ -226,7 +226,7 @@ state file, so the player only says what they saw and the agent finds the moment
   action stays haptics-off. Switch: `mark_haptic=0`. No visual confirmation (UEVR 1.05 has no overlay API
   for plugins outside its own menu; no game HUD message route found yet).
 - **Install:** built with `scripts\build-marks.ps1`; `run-vr.ps1` installs it on every VR run by default
-  (so also `Test-Controls.bat` and `Play-VOTV-VR.bat`), `-NoMarks` to leave it out; removed after the run.
+  (so also `Play-VOTV-VR.bat`), `-NoMarks` to leave it out; removed after the run.
   Settings: `profile\VotV-Win64-Shipping\scripts\votv_marks.txt` (live).
 
 ## Prompts
