@@ -322,10 +322,13 @@ inline void build_rows(Menu& m) {
     num("grab_pull", "Flick speed", "pull_flick_dps", 300, 100, 1200, 25, "%.0f deg/s", "How fast you must turn your wrist to pull. Less pulls with a gentler flick.");
     num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");
     num("grab_pull", "Lock delay", "pull_arm_ms", 120, 0, 1000, 10, "%.0f ms", "Hand movement this soon after the grip press is ignored, so the press itself can't pull.");
-    num("grab_pull", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
-    num("grab_pull", "Catch time", "pull_catch_ms", 500, 0, 2000, 50, "%.0f ms", "You can open your hand while it flies. When it arrives you have this long to close the grip and catch it; after that it drops.");
-    tog("grab_pull", "Floating carry", "grab_far_carry", 0, "Off: the game may only carry what your hand holds; anything it picks up from afar (floating in front of you) is dropped at once. On: the flat game's floating carry comes back.");
-    num("grab_pull", "Take-over distance", "grab_adopt_cm", 25, 5, 60, 5, "%.0f cm", "If the game picks something up this close to your gripping hand, it goes into your hand instead of being dropped.");
+    link("grab_pull", "Catch and carry", "grab_catch", "Flight time, catching a pulled object, and what happens when the game picks something up from afar.");
+
+    page("grab_catch", "Catch and carry", "grab_pull");
+    num("grab_catch", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
+    num("grab_catch", "Catch time", "pull_catch_ms", 500, 0, 2000, 50, "%.0f ms", "You can open your hand while it flies. When it arrives you have this long to close the grip and catch it; after that it drops.");
+    tog("grab_catch", "Floating carry", "grab_far_carry", 0, "Off: the game may only carry what your hand holds; anything it picks up from afar (floating in front of you) is dropped at once. On: the flat game's floating carry comes back.");
+    num("grab_catch", "Take-over distance", "grab_adopt_cm", 25, 5, 60, 5, "%.0f cm", "If the game picks something up this close to your gripping hand, it goes into your hand instead of being dropped.");
 
     page("grab_pose", "Grab poses", "grab");
     pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");

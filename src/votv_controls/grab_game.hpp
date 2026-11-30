@@ -315,17 +315,6 @@ private:
                     else { target_actor_ = target_comp_ = nullptr; log += "; look target out of reach and not aimed with the palm"; }
                     snprintf(b, sizeof b, "; look target %s %.0f cm from the palm (%s)", name_of(la).c_str(), d, in.at_palm ? "hand pick-up" : "pull"); log += b;
                 } else log += "; look target " + name_of(la) + " not loose";
-            } else if (alive(la) && carry_any(la, lc)) {
-                // not a prop the hand pick-up knows (the ATV is a Pawn), but the game's E would carry it (useAction:
-                // hit component simulating -> pickupObject): only from the hand, never from afar
-                API::UObject* comp = simulating(lc) ? lc : nullptr;
-                V3 o, e; float rad;
-                if (comp != nullptr && bounds(comp, o, e, rad)) {
-                    const float d = grab::box_dist(gv(palm), gv(o), gv(e));
-                    if (d <= m.s.reach_cm) { in.at_palm = true; target_actor_ = la; target_comp_ = comp; }
-                    snprintf(b, sizeof b, "; look target %s (%s) %.0f cm from the palm (%s)", name_of(la).c_str(), why.c_str(), d, in.at_palm ? "hand pick-up" : "out of reach: no floating carry");
-                    log += b;
-                } else log += "; look target " + name_of(la) + ": " + why;
             } else if (alive(la)) log += "; look target " + name_of(la) + ": " + why;
             else log += "; no look target";
         }
@@ -450,15 +439,6 @@ private:
         if ((on ? 1 : 0) == hl_ && t - hl_t_ < 1000) return;
         hl_ = on ? 1 : 0; hl_t_ = t;
         API::get()->dispatch_lua_event("votv_hl", on ? "1" : "0");
-    }
-
-    // Something the game's E would carry that is not a prop_C (the ATV, a Pawn): a physics-simulating hit component
-    // on an actor that is not the player and not a swing door (door_game.hpp has those).
-    bool carry_any(API::UObject* actor, API::UObject* comp) {
-        if (!alive(actor) || !simulating(comp)) return false;
-        if (swinger_cls_ != nullptr && actor->is_a(swinger_cls_)) return false;
-        if (player_cls_ != nullptr && actor->is_a(player_cls_)) return false;
-        return true;
     }
 
     // Clear line from just in front of the palm to the prop's centre (Visibility channel, the player and the prop
