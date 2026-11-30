@@ -27,3 +27,7 @@ add_executable(settings_menu_test settings_menu_test.cpp)
 # Shared head pose (head_pose.hpp): eye-view indices and midpoint.
 add_executable(head_pose_test head_pose_test.cpp)
 target_include_directories(head_pose_test PRIVATE ${UEVR_INCLUDE})
+
+# Groundwork, not used by the plugin yet: body/hip estimate + holster zones (body.hpp), hold-E radial pick
+# (radial.hpp), tool gestures (gestures.hpp).
+add_executable(groundwork_test groundwork_test.cpp)
