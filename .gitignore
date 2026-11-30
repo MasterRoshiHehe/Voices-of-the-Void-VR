@@ -85,3 +85,5 @@ marks/
 
 # VR hand mesh exported from the game for Blender (Export-Hand-Mesh.bat) and the add-on zip
 hand-mesh/*.whl
+# graphify code graph: rebuilt per clone with `graphify update .` (docs/TOOLS.md)
+graphify-out/
