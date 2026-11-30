@@ -17,7 +17,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1, hand_ragdoll_head = 1 }
 local active = false
 
 local function parse_cfg(text)
@@ -130,7 +130,33 @@ local function alive(o) return o ~= nil and UEVR_UObjectHook.exists(o) end
 -- (gpcm_frame, counted in the pre-engine tick) and every further call that frame only reads the camera manager's
 -- location and moves it if something put it back. gpcm_cache=0 (votv_controls.txt hand_gpcm_cache) = old path.
 local gpcm_frame, gpcm_seen = 0, -1
-local gpcm = { pcm = nil, loc = nil, rot = nil, ok = false }
+local gpcm = { pcm = nil, loc = nil, rot = nil, ok = false, down = false, head = nil, head_rot = nil }
+-- Knocked down (fix/ragdoll-floor, user 2026-11-30: hunger collapse, then fell through the floor). The game's wake-up
+-- (mainPlayer_C ubergraph 6024, after wakeup()) teleports the pawn to GetPlayerCameraManager().GetActorLocation()
+-- + 50 cm with no sweep. Vanilla, that actor sits on the ragdoll's head. With this hook it sat on the right hand,
+-- which UEVR places from the view (now the head lying on the floor) minus the real head-to-hand drop, so ~50-70 cm
+-- under the floor: the capsule was put into the floor and fell through. While down, the camera manager is kept on
+-- the game camera (pawn.Camera = ragdoll head) instead, as vanilla. Setting hand_ragdoll_head (1 = on).
+-- "Down" = isRagdoll, or the camera rig (lag) not on crouchRoot: a faint wake-up (passOut) clears isRagdoll at 654E
+-- *before* the teleport at 6126, while lag stays on the ragdoll's head until 61CE, just after it. Same for the
+-- game's first-person body animations (lag on playermodel head_end): the head ray there is the vanilla one too.
+local function pawn_down(pawn)
+    local ok, r = pcall(function() return pawn.isRagdoll end)
+    if ok and r == true then return true end
+    local ok2, off_rig = pcall(function()
+        local p = pawn.lag.AttachParent
+        return p ~= nil and p ~= pawn.crouchRoot
+    end)
+    return ok2 and off_rig == true
+end
+local function move_pcm_to_head(pcm, pawn)
+    local loc, r = gpcm.head, gpcm.head_rot
+    if loc == nil or cfg.hand_gpcm_cache == 0 then
+        loc = pawn.Camera:K2_GetComponentLocation(); r = pawn.Camera:K2_GetComponentRotation()
+        gpcm.head, gpcm.head_rot = loc, r
+    end
+    if dist(pcm:K2_GetActorLocation(), loc) > 0.5 then pcm:K2_SetActorLocationAndRotation(loc, r, false, hit, false) end
+end
 local function move_pcm_to_hand()
     if state.hand == nil or state.untracked or state.pawn == nil then return end
     local pcm
@@ -138,7 +164,7 @@ local function move_pcm_to_hand()
         if not gpcm.ok then return end
         pcm = gpcm.pcm
     else
-        gpcm_seen = gpcm_frame; gpcm.ok = false; gpcm.loc = nil; gpcm.rot = nil
+        gpcm_seen = gpcm_frame; gpcm.ok = false; gpcm.loc = nil; gpcm.rot = nil; gpcm.head = nil; gpcm.head_rot = nil
         -- The hook can fire during a level change or respawn before the tick notices the new pawn: never touch a
         -- component or pawn that no longer exists, or a pawn that isn't the current one.
         if not alive(state.hand) or not alive(state.pawn) or api:get_local_pawn(0) ~= state.pawn then return end
@@ -146,7 +172,9 @@ local function move_pcm_to_hand()
         pcm = pc and pc.PlayerCameraManager
         if pcm == nil then return end
         gpcm.pcm = pcm; gpcm.ok = true
+        gpcm.down = cfg.hand_ragdoll_head ~= 0 and pawn_down(state.pawn)
     end
+    if gpcm.down then pcall(move_pcm_to_head, pcm, state.pawn); return end
     if aim_lock ~= nil and kml ~= nil then
         local a = aim_lock
         local from = a.s and vec(a.s[1], a.s[2], a.s[3]) or state.hand:K2_GetComponentLocation()
@@ -267,6 +295,26 @@ local function update_use_lock(pawn)
         la:get_fname():to_string(), dist({ X = s[1], Y = s[2], Z = s[3] }, { X = t[1], Y = t[2], Z = t[3] })))
 end
 
+-- Knocked-down transitions, logged with the numbers that decide where the wake-up lands (see move_pcm_to_head).
+local was_down, down_z = false, nil
+local function log_down(pawn)
+    local d = pawn_down(pawn)
+    if d == was_down then return end
+    was_down = d
+    local pz = pawn:K2_GetActorLocation().Z
+    local head = pawn.Camera:K2_GetComponentLocation()
+    local hand = state.hand and state.hand:K2_GetComponentLocation()
+    local dz = hand and (head.Z - hand.Z) or 0
+    if d then
+        down_z = pz
+        log(string.format("knocked down (ragdoll or body animation, camera on the body): pawn z %.0f, head z %.0f, hand %.0f cm below the head; %s", pz, head.Z, dz,
+            cfg.hand_ragdoll_head ~= 0 and "look ray and wake-up spot stay on the head (hand_ragdoll_head=1)" or "hand_ragdoll_head=0: wake-up spot follows the hand, may land under the floor"))
+    else
+        log(string.format("back up: pawn z %.0f (%.0f cm %s where you went down), head z %.0f; ray from the hand again", pz,
+            math.abs(pz - (down_z or pz)), pz < (down_z or pz) and "below" or "above", head.Z))
+    end
+end
+
 uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
     if use_lock ~= nil then
         use_lock.age = use_lock.age + delta
@@ -289,6 +337,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if pawn ~= state.pawn or state.hand == nil or not UEVR_UObjectHook.exists(state.hand) then setup(pawn) end
         if state.hand == nil then return end
         pcall(update_use_lock, pawn)
+        pcall(log_down, pawn)
         if use_lock == nil and aim_lock ~= nil and aim_lock.use then aim_lock = nil end
         pcall(update_marker, pawn, delta)
         if cfg.hand_arms ~= 0 and not state.arms_done then attach_arms(pawn) end
