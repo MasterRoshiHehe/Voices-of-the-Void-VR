@@ -295,6 +295,38 @@ int main() {
           for (int i = 0; i < 60; ++i) r.tick(in);
           CHECK(r.downs == 2 && r.ups == 2 && r.m.state() == St::Idle); }
     }
+    // two hands: the frame follows the palms; an object captured in it keeps its pose relative to both hands
+    {
+        const V a{0, -15, 100}, b{0, 15, 100}, f{1, 0, 0};
+        const M F = two_frame(a, b, f, f);
+        CHECK(near_eq(F.x.y, 1) && near_eq(F.y.x, 1) && near_eq(F.z.z, -1));   // X a->b, Y fingers, Z = X x Y
+        const M obj = from_rot({10, 30, 5});
+        const V com{20, 0, 105};
+        const TwoHold h = two_capture(F, {0, 0, 100}, obj, com);
+        M o; V c;
+        two_apply(h, F, {0, 0, 100}, o, c);
+        CHECK(angle_between(o, obj) < 0.05f && near_eq(c.x, 20) && near_eq(c.z, 105));
+        // both hands turn 90 deg left about their middle and move up 10 cm: the object turns and moves with them
+        const V a2{15, 0, 110}, b2{-15, 0, 110}, f2{0, 1, 0};
+        two_apply(h, two_frame(a2, b2, f2, f2), {0, 0, 110}, o, c);
+        CHECK(near_eq(c.x, 0) && near_eq(c.y, 20) && near_eq(c.z, 115));
+        CHECK(angle_between(o, mm(from_rot({0, 90, 0}), obj)) < 0.1f);
+        // palms facing each other with opposite finger directions (one hand under, one over): still a valid frame
+        const M G = two_frame(a, b, {0, 0, 1}, {0, 0, 1});
+        CHECK(near_eq(len(G.x), 1) && near_eq(len(G.y), 1) && near_eq(dot(G.x, G.y), 0));
+        const M H = two_frame(a, b, {0, 1, 0}, {0, 1, 0});   // fingers along the line between the hands: falls back
+        CHECK(near_eq(len(H.y), 1) && near_eq(dot(H.x, H.y), 0));
+    }
+    // a new hand takes over an idle machine: its first grip down is a press
+    {
+        Run r;
+        In in;
+        r.tick(in);
+        in.grip = true; in.at_palm = true;
+        r.m.new_hand();
+        r.tick(in);
+        CHECK(r.m.state() == St::Tap);
+    }
     // shoulder zones: head at 170 cm facing +X; right shoulder = +Y, left = -Y, behind and below the eyes
     {
         shoulder::Zones z;

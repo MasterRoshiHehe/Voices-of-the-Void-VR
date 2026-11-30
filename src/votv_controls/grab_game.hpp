@@ -68,37 +68,97 @@ public:
     bool log_probe = true;                            // grab_log: one line per grip press (what was found)
 
     // p: the pad as the mapper will see it (holster / keypad masks already applied). raw: the physical buttons.
-    // use_side: 1 = right hand uses (0 left-handed). blocked: no new pick-ups. abort: give everything back.
+    // blocked: no new pick-ups. abort: give everything back.
     // for door_game.hpp
     static API::UObject* obj_prop_pub(API::UObject* o, const wchar_t* name) { return obj_prop(o, name); }
     static std::string name_pub(API::UObject* o) { return name_of(o); }
 
+    // The hand the machine runs for now (it holds, pulls or was last pressed); eat and the backpack follow it.
+    int active_side(int use_side) const { return side_ < 0 ? use_side : side_; }
+    bool two_handed() const { return two_; }
+
+    // use_side: the dominant hand (1 = right, 0 when left-handed): its grip is the game's E, the other grip the
+    // layer. With grab_either_hand the other hand picks up and pulls too: the machine moves to whichever hand
+    // pressed its grip while it was idle (the dominant one on a tie). Only one hand at a time (the game carries
+    // one loose object); the other hand can join the held object (two hands) and take it over (swap).
     void tick(votv::PadState& p, uint16_t raw, double t, int use_side, bool blocked, bool abort, handmesh::HandMeshes& hands) {
-        const uint16_t use_bit = use_side ? votv::PAD_RSHOULDER : votv::PAD_LSHOULDER;
-        const uint16_t layer_bit = use_side ? votv::PAD_LSHOULDER : votv::PAD_RSHOULDER;
-        grab::In in;
-        in.t = t;
-        in.grip = (raw & use_bit) != 0;
-        in.other_mask = in.grip && !(p.buttons & use_bit);
-        in.layer = (raw & layer_bit) != 0;
-        in.blocked = blocked;
-        in.abort = abort;
+        const uint16_t bits[2] = {votv::PAD_LSHOULDER, votv::PAD_RSHOULDER};
+        const int dom = use_side ? 1 : 0, off = 1 - dom;
+        const bool rawg[2] = {(raw & bits[0]) != 0, (raw & bits[1]) != 0};
+        const bool pressed[2] = {rawg[0] && !raw_was_[0], rawg[1] && !raw_was_[1]};
+        raw_was_[0] = rawg[0]; raw_was_[1] = rawg[1];
+        if (side_ < 0) side_ = dom;
+        if (!m.s.either_hand && side_ != dom && (m.state() == grab::St::Idle || m.state() == grab::St::Pass || m.state() == grab::St::Masked)) {
+            side_ = dom; m.new_hand(); have_prev_ = false;
+        }
+        if (m.state() == grab::St::Idle && !abort) {   // a new grip press picks the hand
+            int s = side_;
+            if (pressed[dom]) s = dom;
+            else if (pressed[off] && m.s.either_hand && !rawg[dom]) s = off;
+            if (s != side_) { side_ = s; m.new_hand(); have_prev_ = false; grip_was_ = false; }
+        }
 
         API::UObject* pawn = abort ? nullptr : API::get()->get_local_pawn(0);
         if (pawn != nullptr && !is_player(pawn)) pawn = nullptr;
-        if (pawn == nullptr) in.abort = true;
-        if (pawn != pawn_) { pawn_ = pawn; target_actor_ = target_comp_ = nullptr; }
-
+        if (pawn != pawn_) { pawn_ = pawn; target_actor_ = target_comp_ = nullptr; two_ = false; }
         API::UObject* grabbing = pawn ? obj_prop(pawn, L"grabbing_component") : nullptr;
-        in.grabbing = alive(grabbing);
+        const bool carrying = alive(grabbing);
+
+        // ---- two hands: join, swap, let go (before the machine, so it sees the hand that now holds) ----
+        bool rebind = false;
+        {
+            const int sec = 1 - side_;
+            if (two_) {
+                if (!carrying || m.state() != grab::St::Hold || abort || blocked) {
+                    two_ = false; if (event) event("grab: two hands -> one (no longer held)");
+                } else if (!rawg[side_] && rawg[sec]) {
+                    if (event) event(std::string("grab: two hands -> ") + (sec ? "right" : "left") + " hand only (swapped hands)");
+                    two_ = false; side_ = sec; rebind = true; have_prev_ = false;
+                } else if (!rawg[sec]) {
+                    if (event) event(std::string("grab: two hands -> ") + (side_ ? "right" : "left") + " hand only (other hand let go)");
+                    two_ = false; rebind = true;
+                }
+            } else if (m.s.two_hand && pressed[sec] && m.state() == grab::St::Hold && carrying && pawn != nullptr && !blocked
+                       && (p.buttons & bits[sec]) != 0) {
+                V3 pa, ax, ay, az, pb, bx, by, bz, o, e; float r;
+                if (hands.palm_world(side_, pa, ax, ay, az) && hands.palm_world(sec, pb, bx, by, bz) && bounds(grabbing, o, e, r)) {
+                    const float d = grab::box_dist(gv(pb), gv(o), gv(e));
+                    char b[200];
+                    if (d <= m.s.two_reach_cm && two_begin(grabbing, pa, ax, pb, bx)) {
+                        two_ = true; two_side_ = sec;
+                        snprintf(b, sizeof b, "grab: %s hand joins: held with both hands (%.1f cm from the object, limit %.0f cm)", sec ? "right" : "left", d, m.s.two_reach_cm);
+                        if (m.s.haptic) buzz(sec, m.s.haptic_amp);
+                    } else snprintf(b, sizeof b, "grab: %s grip %.0f cm from the held object (limit %.0f cm): not joined", sec ? "right" : "left", d, m.s.two_reach_cm);
+                    if (event) event(b);
+                }
+            }
+            // the dominant grip (E) pressed while the other hand runs the machine: kept from the game (E while carrying
+            // is the game's drop, and the game can't take a second object)
+            for (int s = 0; s < 2; ++s) {
+                if (pressed[s] && s == dom && side_ != dom && m.state() != grab::St::Idle && m.state() != grab::St::Pass) kill_[s] = true;
+                if (!rawg[s]) kill_[s] = false;
+            }
+        }
+        const int side = side_, sec = 1 - side_;
+        const uint16_t use_bit = bits[side], layer_bit = bits[sec];
+
+        grab::In in;
+        in.t = t;
+        in.grip = rawg[side];
+        in.other_mask = in.grip && !(p.buttons & use_bit);
+        in.layer = rawg[sec] && !two_;
+        in.blocked = blocked;
+        in.abort = abort;
+        if (pawn == nullptr) in.abort = true;
+        in.grabbing = carrying;
         in.heavy = in.grabbing && pawn->get_bool_property(L"grabsHeavy");
 
         V3 palm, fx, fy, fz, hd;
-        const bool have_hand = pawn != nullptr && hands.palm_world(use_side, palm, fx, fy, fz);
+        const bool have_hand = pawn != nullptr && hands.palm_world(side, palm, fx, fy, fz);
         const bool have_head = have_hand && head && head(hd);
         if (!have_hand) in.blocked = true;
         motion(t, have_hand && have_head, palm, fx, fy, fz, hd, in);
-        in.at_shoulder = shoulder_zone(pawn, t, have_hand, palm, use_side);
+        in.at_shoulder = !two_ && shoulder_zone(pawn, t, have_hand, palm, side);
         float carry_d = -1;   // the game's carried component: its bounds' distance from the palm
         if (in.grabbing && have_hand) {
             V3 o, e; float r;
@@ -106,23 +166,30 @@ public:
         }
         in.foreign_near = carry_d >= 0 && carry_d <= m.s.adopt_cm;
 
-        // palm aim (pull candidate) while idle and not already gripping
-        const bool can_scan = m.s.pull && m.s.pull_palm && m.state() == grab::St::Idle && !grip_was_ && !in.blocked && !in.abort && !in.grabbing && have_hand;
-        if (can_scan) scan(pawn, palm, fz, t, have_head ? &hd : nullptr); else if (m.state() != grab::St::Armed) cand_a_ = cand_c_ = nullptr;
-        const bool cand_seen = alive(cand_a_) && alive(cand_c_);   // scan() only keeps one the palm can see (clear line)
+        // palm aim (pull candidates) while idle, for each hand that may pull and isn't gripping
+        bool can_scan[2] = {false, false};
+        for (int s = 0; s < 2; ++s) {
+            V3 sp, sx, sy, sz;
+            can_scan[s] = m.s.pull && m.s.pull_palm && m.state() == grab::St::Idle && !rawg[s] && !in.blocked && !in.abort && !in.grabbing
+                          && (s == dom || m.s.either_hand) && pawn != nullptr && hands.palm_world(s, sp, sx, sy, sz);
+            if (can_scan[s]) scan(s, pawn, sp, sz, t, have_head ? &hd : nullptr);
+            else if (!(m.state() == grab::St::Armed && s == side)) cand_a_[s] = cand_c_[s] = nullptr;
+        }
+        const bool cand_seen = alive(cand_a_[side]) && alive(cand_c_[side]);   // scan() only keeps one the palm can see (clear line)
 
         if (in.grip && !grip_was_ && m.state() == grab::St::Idle && !in.blocked && !in.abort && !in.layer && !in.other_mask && !in.grabbing)
-            probe(pawn, palm, in, cand_seen);
+            probe(pawn, palm, in, cand_seen, side, side == dom);
         grip_was_ = in.grip;
         if (m.state() == grab::St::Armed) in.target_ok = alive(target_actor_) && alive(target_comp_);
 
         const grab::Out o = m.step(in);
-        if (!o.event.empty() && event) event(o.event);
+        if (!o.event.empty() && event) event(o.event + (side != dom ? (side ? " [right hand]" : " [left hand]") : ""));
+        if (m.state() != grab::St::Hold) two_ = false;
         if (o.stash) {
             const bool ok = stash(pawn, palm);
             const std::string e = m.stash_done(ok, t);
             if (!e.empty() && event) event(e);
-            if (ok && m.s.haptic) buzz(use_side, m.s.haptic_amp);
+            if (ok && m.s.haptic) buzz(side, m.s.haptic_amp);
         }
         if (o.drop_now && pawn != nullptr) {
             Call d(pawn, L"dropGrabObject");   // the game's own drop (ReleaseComponent, heavy constraints, objectDropped)
@@ -134,35 +201,50 @@ public:
             }
         }
         if (o.mask) p.buttons &= ~use_bit;
+        if (two_) p.buttons &= ~layer_bit;   // the joined hand's grip stays the mod's (no layer, no E)
+        for (int s = 0; s < 2; ++s) if (kill_[s]) p.buttons &= ~bits[s];
         if (o.e_down && use_key) use_key(true);
         if (o.e_up && use_key) use_key(false);
-        if (o.haptic > 0) buzz(use_side, o.haptic);
+        if (o.haptic > 0) buzz(side, o.haptic);
 
         // in the hand / in flight: the game's carry reads grabLen and grabTargetRotation on its next tick
         const bool heavy = pawn != nullptr && pawn->get_bool_property(L"grabsHeavy");
         bool locked = false;
         V3 lock_s, lock_t;
+        // The game's carry target is the look ray's end (camera + forward x grabLen); votv_hand_aim.lua drives that ray
+        // from the right controller. Any other hand (and both hands) aims the ray at its own target instead.
+        auto lock_on = [&](V3 T) {
+            V3 d = T - hd;
+            float dl = std::sqrt(d.dot(d));
+            const V3 dir = dl > 5.f ? d * (1.f / dl) : fx;
+            const float L = std::max(dl, 20.f);
+            lock_s = T - dir * L; lock_t = T; locked = true;
+            set_len(pawn, L);
+        };
         if (pawn != nullptr && in.grabbing && !heavy) {
-            if (o.pull == 0) begin_carry(pawn, grabbing, true);
-            if (o.hold_begin) {
-                begin_carry(pawn, grabbing, false);
-                capture_rel(pawn, fx, fy, fz);
-                if (have_hand) setup_grip(pawn, grabbing, use_side, palm, fx, fy, fz, hands);
+            if (o.pull == 0) {
+                begin_carry(pawn, grabbing, true);
+                V3 bo, be; float br;
+                pull_from_ = bounds(grabbing, bo, be, br) ? bo : palm;
             }
-            if (o.pull > 0) set_len(pawn, pull_d0_ + (hold_len_ - pull_d0_) * o.pull);
-            if (o.hold) {
+            if (o.hold_begin || rebind) {
+                if (o.hold_begin) begin_carry(pawn, grabbing, false);
+                capture_rel(pawn, fx, fy, fz);
+                if (have_hand) setup_grip(pawn, grabbing, side, palm, fx, fy, fz, hands);
+            }
+            if (o.pull > 0) {
+                if (side == kRaySide || !have_head) set_len(pawn, pull_d0_ + (hold_len_ - pull_d0_) * o.pull);
+                else lock_on(pull_from_ + ((palm + fx * hold_len_) - pull_from_) * o.pull);
+            }
+            if (o.hold && two_) {
+                V3 pb, bx, by, bz, T;
+                if (have_hand && have_head && hands.palm_world(two_side_, pb, bx, by, bz) && two_target(pawn, palm, fx, pb, bx, T)) lock_on(T);
+            } else if (o.hold) {
                 if (have_hand) turn_with_hand(pawn, fx, fy, fz);
                 V3 T;
-                if (have_hand && have_head && hold_spot(use_side, palm, fx, fy, fz, hands, T)) {
-                    // the game's carry target = camera manager + forward x grabLen: aim it from behind the target
-                    // (from the head side, so the look ray still runs through what is held) and set grabLen to reach it
-                    V3 d = T - hd;
-                    float dl = std::sqrt(d.dot(d));
-                    const V3 dir = dl > 5.f ? d * (1.f / dl) : fx;
-                    const float L = std::max(dl, 20.f);
-                    lock_s = T - dir * L; lock_t = T; locked = true;
-                    set_len(pawn, L);
-                } else set_len(pawn, hold_len_);
+                if (have_hand && have_head && hold_spot(side, palm, fx, fy, fz, hands, T)) lock_on(T);   // aimed from the head side
+                else if (have_hand && have_head && side != kRaySide) lock_on(palm + fx * hold_len_);
+                else set_len(pawn, hold_len_);
             }
         } else grip_ = {};
         if (!o.hold) grip_.on = grip_.on && in.grabbing;
@@ -173,28 +255,63 @@ public:
         API::UObject* glow_a = nullptr; API::UObject* glow_c = nullptr;
         if (m.s.pull_hl && pawn != nullptr) {
             if (m.state() == grab::St::Armed && m.far_target()) { glow_a = target_actor_; glow_c = target_comp_; }
-            else if (can_scan && cand_seen) { glow_a = cand_a_; glow_c = cand_c_; }
+            else for (int s : {dom, off}) if (can_scan[s] && alive(cand_a_[s]) && alive(cand_c_[s])) { glow_a = cand_a_[s]; glow_c = cand_c_[s]; break; }
         }
         world_glow(pawn, glow_a, glow_c, t);
-        float curl[5];
-        const int hp = m.s.hand_pose;
-        if (o.pose == grab::Pose::Grab && hp == 2) { for (float& c : curl) c = m.s.hand_curl; curl[0] = m.s.hand_curl * 0.8f; hands.set_override(use_side, true, curl); }
-        else if (o.pose == grab::Pose::Grab && (hp == 1 || (grip_.on && grip_.handle))) { for (float& c : curl) c = 1.f; hands.set_override(use_side, true, curl, true); }
-        else if (o.pose == grab::Pose::Grab) { for (float& c : curl) c = curl_; curl[0] = curl_ * 0.8f; hands.set_override(use_side, true, curl); }
-        else if (o.pose == grab::Pose::Open) { for (float& c : curl) c = 0.05f; hands.set_override(use_side, true, curl); }
-        else hands.set_override(use_side, false, nullptr);
+        pose(hands, side, o.pose);
+        if (two_) pose(hands, two_side_, grab::Pose::Grab); else hands.set_override(sec, false, nullptr);
         if (m.state() == grab::St::Idle || m.state() == grab::St::Pass) target_actor_ = target_comp_ = nullptr;
     }
 
 private:
+    static constexpr int kRaySide = 1;   // votv_hand_aim.lua: the game's look ray follows the right controller
+    int side_ = -1;                      // the hand the machine runs for (0 left, 1 right), -1 = not chosen yet
+    bool raw_was_[2] = {false, false};
+    bool kill_[2] = {false, false};      // that grip is kept from the game until released (see tick)
+    bool two_ = false;                   // held with both hands
+    int two_side_ = 0;                   // the joined hand
+    grab::TwoHold two_hold_;
+    V3 pull_from_{};                     // where a pulled object started (off-hand pulls fly from here to the palm)
+
+    void pose(handmesh::HandMeshes& hands, int side, grab::Pose ps) {
+        float curl[5];
+        const int hp = m.s.hand_pose;
+        if (ps == grab::Pose::Grab && hp == 2) { for (float& c : curl) c = m.s.hand_curl; curl[0] = m.s.hand_curl * 0.8f; hands.set_override(side, true, curl); }
+        else if (ps == grab::Pose::Grab && (hp == 1 || (grip_.on && grip_.handle))) { for (float& c : curl) c = 1.f; hands.set_override(side, true, curl, true); }
+        else if (ps == grab::Pose::Grab) { for (float& c : curl) c = curl_; curl[0] = curl_ * 0.8f; hands.set_override(side, true, curl); }
+        else if (ps == grab::Pose::Open) { for (float& c : curl) c = 0.05f; hands.set_override(side, true, curl); }
+        else hands.set_override(side, false, nullptr);
+    }
+    // Second hand joins: the object's rotation and centre of mass in the frame the two palms span (grab.hpp).
+    bool two_begin(API::UObject* comp, V3 pa, V3 fa, V3 pb, V3 fb) {
+        V3 com; grab::Rot rc{};
+        if (!ret(comp, L"K2_GetComponentRotation", rc)) return false;
+        { Call c(comp, L"GetCenterOfMass"); if (!c.run() || !c.get(L"ReturnValue", com)) return false; }
+        V3 ab = pb - pa;
+        if (ab.dot(ab) < 4.f) return false;   // palms closer than 2 cm: no direction between them
+        const grab::M F = grab::two_frame(gv(pa), gv(pb), gv(fa), gv(fb));
+        two_hold_ = grab::two_capture(F, gv((pa + pb) * 0.5f), grab::from_rot(rc), gv(com));
+        return true;
+    }
+    // Both hands: turn the object with the two-hand frame and return where its centre of mass goes.
+    bool two_target(API::UObject* pawn, V3 pa, V3 fa, V3 pb, V3 fb, V3& T) {
+        V3 ab = pb - pa;
+        if (ab.dot(ab) < 4.f) return false;
+        const grab::M F = grab::two_frame(gv(pa), gv(pb), gv(fa), gv(fb));
+        grab::M R; grab::V c;
+        grab::two_apply(two_hold_, F, gv((pa + pb) * 0.5f), R, c);
+        write_rot(pawn, grab::to_rot(R));
+        T = V3{c.x, c.y, c.z};
+        return true;
+    }
     API::UObject* pawn_ = nullptr;
     int zone_ = -1;                    // shoulder zone the hand is in (shoulder::Zones), -1 none
     double zone_t_ = 0;
     API::UObject* target_actor_ = nullptr;
     API::UObject* target_comp_ = nullptr;
-    API::UObject* cand_a_ = nullptr;   // palm-aim pull candidate (actor, component)
-    API::UObject* cand_c_ = nullptr;
-    double scan_t_ = -1e9, hl_t_ = -1e9;
+    API::UObject* cand_a_[2] = {nullptr, nullptr};   // palm-aim pull candidate per hand (actor, component)
+    API::UObject* cand_c_[2] = {nullptr, nullptr};
+    double scan_t_[2] = {-1e9, -1e9}, hl_t_ = -1e9;
     int hl_ = -1;                      // HUD bracket shown (1) / hidden (0) as last sent to votv_hand_aim.lua
     API::UClass* prop_cls_ = nullptr;
     API::UClass* swinger_cls_ = nullptr;   // prop_swinger_C: hinged doors, door_game.hpp handles them
@@ -268,8 +385,9 @@ private:
     }
 
     // Grip pressed: a loose prop at the palm (nearest by its bounds), else the game's look target.
-    void probe(API::UObject* pawn, V3 palm, grab::In& in, bool cand_seen) {
-        std::string log = "grab: grip at ";
+    // look: the look ray's target counts too (only for the hand that drives the game's look ray).
+    void probe(API::UObject* pawn, V3 palm, grab::In& in, bool cand_seen, int side, bool look) {
+        std::string log = std::string("grab: ") + (side ? "right" : "left") + " grip at ";
         char b[160];
         snprintf(b, sizeof b, "palm %.0f %.0f %.0f: ", palm.x, palm.y, palm.z); log += b;
         float best = 1e9f;
@@ -306,9 +424,11 @@ private:
         if (best_c != nullptr) {
             in.at_palm = true; target_actor_ = best_a; target_comp_ = best_c;
             snprintf(b, sizeof b, "; hand pick-up %s (%.1f cm)", name_of(best_a).c_str(), best); log += b;
-        } else if (m.s.pull_palm && cand_seen && alive(cand_a_) && alive(cand_c_)) {
-            in.at_ray = true; target_actor_ = cand_a_; target_comp_ = cand_c_;
-            log += "; palm aims at " + name_of(cand_a_) + " (pull)";
+        } else if (m.s.pull_palm && cand_seen && alive(cand_a_[side]) && alive(cand_c_[side])) {
+            in.at_ray = true; target_actor_ = cand_a_[side]; target_comp_ = cand_c_[side];
+            log += "; palm aims at " + name_of(cand_a_[side]) + " (pull)";
+        } else if (!look) {
+            log += "; nothing at this palm";
         } else {
             // the look ray's target (from the hand): the component the game would grab (pickupObject: hit component,
             // or the root when only the root simulates, useAction 0C91)
@@ -399,10 +519,12 @@ private:
     // Only while the palm faces away from the eyes (within pull_face_deg of the head-to-palm line): run 19:14 had a
     // candidate almost all the time with the controller held normally (palm sideways), which kept the game's look ray
     // off where the controller pointed.
-    void scan(API::UObject* pawn, V3 palm, V3 up, double t, const V3* head) {
-        if (t - scan_t_ < 50) { if (!alive(cand_a_) || !alive(cand_c_)) cand_a_ = cand_c_ = nullptr; return; }   // 20 scans a second
-        scan_t_ = t;
-        cand_a_ = cand_c_ = nullptr;
+    void scan(int side, API::UObject* pawn, V3 palm, V3 up, double t, const V3* head) {
+        API::UObject*& ca = cand_a_[side];
+        API::UObject*& cc = cand_c_[side];
+        if (t - scan_t_[side] < 50) { if (!alive(ca) || !alive(cc)) ca = cc = nullptr; return; }   // 20 scans a second
+        scan_t_[side] = t;
+        ca = cc = nullptr;
         const V3 n = up * -1.f;
         if (head != nullptr) {
             const V3 away = palm - *head;
@@ -442,7 +564,7 @@ private:
         int traces = 0;
         for (const C& k : cs) {
             if (++traces > 3) break;
-            if (clear_line(pawn, palm, k.a, k.o)) { cand_a_ = k.a; cand_c_ = k.c; break; }
+            if (clear_line(pawn, palm, k.a, k.o)) { ca = k.a; cc = k.c; break; }
         }
     }
     // The game's own HUD bracket (ui_UI_C.canvas_lookatBounds, drawn around lookAtActor) on/off: votv_hand_aim.lua
@@ -662,7 +784,10 @@ private:
         return grab::mm(hand, grab::from_rot({m.s.obj_rot[0], m.s.obj_rot[1], m.s.obj_rot[2]}));
     }
     void turn_with_hand(API::UObject* pawn, V3 fx, V3 fy, V3 fz) {
-        const grab::Rot r = grab::to_rot(grab::mm(adjusted(grab::M{gv(fx), gv(fy), gv(fz)}), rel_));
+        write_rot(pawn, grab::to_rot(grab::mm(adjusted(grab::M{gv(fx), gv(fy), gv(fz)}), rel_)));
+    }
+    // The carried prop's target rotation: grabrot (component) + grabTargetRotation, which the game's carry tick reads.
+    void write_rot(API::UObject* pawn, const grab::Rot& r) {
         API::UObject* gr = obj_prop(pawn, L"grabrot");
         if (alive(gr)) {
             Call c(gr, L"K2_SetWorldRotation");

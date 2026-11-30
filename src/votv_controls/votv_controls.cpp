@@ -176,7 +176,7 @@ public:
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
             grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
             doors_.release_all();
-            tear_.release(hands_, use_side);
+            tear_.release(hands_, grab_.active_side(use_side));
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
@@ -190,9 +190,9 @@ public:
         // reaches hand pickup or the game's E
         doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
-        eat_.tick(t, use_side, menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
+        eat_.tick(t, grab_.active_side(use_side), menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
         // packet in one hand, other hand grips it and pulls: the game's Use = torn open (tear_game.hpp)
-        tear_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
+        tear_.tick(p, raw_buttons, t, grab_.active_side(use_side), menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);   // the hand that carries it (either hand)
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
@@ -717,6 +717,7 @@ private:
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
     grabgame::GrabGlue grab_;
+    std::string hands_cfg_;   // last logged either-hand / both-hands settings
     doorgame::DoorGlue doors_;
     notesgame::NoteGlue notes_;
     eatgame::EatGlue eat_;
@@ -950,6 +951,14 @@ private:
             g.adopt_cm = std::clamp(num("grab_adopt_cm", g.adopt_cm), 1.f, 100.f);
             g.catch_ms = std::clamp(num("pull_catch_ms", g.catch_ms), 0.f, 3000.f);
             g.pull_face_deg = std::clamp(num("pull_face_deg", g.pull_face_deg), 10.f, 90.f);
+            g.either_hand = num("grab_either_hand", 1) != 0;
+            g.two_hand = num("grab_two_hand", 1) != 0;
+            g.two_reach_cm = std::clamp(num("grab_two_reach_cm", g.two_reach_cm), 2.f, 40.f);
+            {
+                char b[160];
+                snprintf(b, sizeof b, "grab: either hand %s, both hands %s (join within %.0f cm)", g.either_hand ? "on" : "off", g.two_hand ? "on" : "off", g.two_reach_cm);
+                if (hands_cfg_ != b) { hands_cfg_ = b; event(b); }
+            }
             grab_.log_probe = num("grab_log", 1) != 0;
             {   // shoulder backpack (shoulder.hpp): grip released over a shoulder = into the game's inventory
                 auto& z = grab_.zones.s;

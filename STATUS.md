@@ -80,6 +80,12 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-30 23:55 UTC: either hand + both hands (feature/both-hands)
+- User: pick up / Alyx pull with either hand, hold one object with both hands, swap hands.
+- Dumps checked: mainPlayer_C has one PhysicsHandleComponent grabHandle and one grabbing_component; holdingActor_main/offHand are inventory hand items, not loose carries. So two loose objects at once is not possible through the game; both hands share the one carry.
+- grab_game.hpp: the machine runs for the hand whose grip was pressed while idle (dominant wins a tie); palm scan per hand; the off hand's probe skips the look-ray target (the lua ray is the right controller). A left-hand hold or pull flight aims the look ray at its own target (same head-side lock as grip spots). Second grip within grab_two_reach_cm of the held object joins: rotation + centre of mass captured in the frame the palms span (grab::two_frame), applied each tick. First hand lets go = swap (re-captures the hold for the remaining hand). While the off hand holds, the dominant grip (E) is kept from the game.
+- Tests: grab_test PASS (two_frame round trip, turn + lift, degenerate frames, new_hand press), settings_menu_test PASS (367 rows, 44 pages). grab_game.hpp syntax-checked against UEVR 1.05 headers (g++). Not run in game.
+
 ### 2026-11-30 Claude (shoulder-backpack thread): let go of a held object over a shoulder = into the backpack (not run in game)
 
 - User 2026-11-30: "if I put an object over either my shoulder, I will put them in my backpack".

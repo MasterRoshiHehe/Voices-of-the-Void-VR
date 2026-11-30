@@ -252,6 +252,8 @@ data) is a later item.
 | Right hand pointing | aims: highlight, pick up, use, gravity gun | HUD and view stay on the head |
 | Right trigger | left mouse: throw / use held item | menus: click (pointer) |
 | Right grip | E: grab, pick up, use; hold = carry | |
+| Either grip with the palm on a loose object / palm aimed at a far one | pick it up with that hand / Alyx pull to that hand (`grab_either_hand`) | the left grip stays the layer when its palm has nothing; only one object at a time (the game has one carry) |
+| Other grip on the object you hold | hold it with both hands; let go with the first hand = swap hands (`grab_two_hand`) | while the left hand holds, the right grip does nothing (the game's E would drop it) |
 | A | jump (ATV: brake) | |
 | B | R: drop (tap and hold differ) | |
 | Right stick left/right | smooth turn | |
