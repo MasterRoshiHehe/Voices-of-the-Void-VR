@@ -162,10 +162,16 @@ public:
         if (!twod && s_.ui_screens && t - ui_check_t_ > 250) { ui_check_t_ = t; ui_screen_ = find_ui_screen(); }
         if (twod) ui_screen_.clear();
         if (!s_.enabled) why = "disabled";
-        else if (!twod && ui_screen_.empty()) why = "not in 2D screen mode or a cursor UI screen";
+        else if (!twod && ui_screen_.empty()) why = ui_cursor_ ? "game cursor shown but no ptr_ui_classes widget visible" : "not in 2D screen mode or a cursor UI screen";
         else if (!API::VR::is_hmd_active()) why = "hmd inactive";
         else if (!game_hwnd()) why = "game not focused";
         const bool active = why.empty();
+        // Log every change of the reason (not only active/inactive flips): a cursor screen that opens while the
+        // game is unfocused, or a container UI the class list misses, used to leave no trace (drone sack, 2026-11-30).
+        if (why != last_why_) {
+            if (!active && g_active.load() == active) log("still inactive: %s", why.c_str());
+            last_why_ = why;
+        }
         if (active != g_active.load()) {
             if (!active) release_all();
             g_active = active;
@@ -484,7 +490,8 @@ private:
     std::string find_ui_screen() {
         try {
             auto* pc = API::get()->get_player_controller(0);
-            if (pc == nullptr || !pc->get_bool_property(L"bShowMouseCursor")) return "";
+            ui_cursor_ = pc != nullptr && pc->get_bool_property(L"bShowMouseCursor");
+            if (!ui_cursor_) return "";
             std::wstringstream ss(std::wstring(s_.ui_classes.begin(), s_.ui_classes.end()));
             std::wstring path;
             while (std::getline(ss, path, L',')) {
@@ -653,7 +660,8 @@ private:
     votv::Hysteresis trigger_;
     bool button_down_ = false, rbutton_down_ = false, a_down_ = false;
     UEVR_ActionHandle rclick_action_{};
-    std::string ui_screen_;
+    std::string ui_screen_, last_why_;
+    bool ui_cursor_ = false;
     double ui_check_t_ = 0;
     std::atomic<bool> ui_mode_{false};
     POINT last_pt_{-100000, -100000};

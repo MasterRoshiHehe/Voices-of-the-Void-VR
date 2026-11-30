@@ -248,6 +248,18 @@ try {
         Copy-Item $ptrDll $ptrDst -Force
         Write-RunLog "pointer plugin installed: votv_pointer.dll sha256 $((Get-FileHash $ptrDll -Algorithm SHA256).Hash.Substring(0,12))"
     } else { Write-RunLog "pointer plugin: not installed ($(if (-not $Pointer) { 'no -Pointer' } elseif ($LateInject) { '-LateInject' } else { 'not built' }))" }
+    # The old Calibrate-Pointer.bat (removed 2026-11-30, user asked to drop extra launchers) left scripts\votv_pointer.txt with ptr_calibrate=1, ptr_click=0 and, after a fit,
+    # ptr_screen_uevr=0 (old head-relative screen model). Run 2026-11-30_19-14-29 kept that: no clicks all run, every
+    # trigger pull became a calibration corner (drone sack inventory too), and the pointer missed UEVR's quad.
+    # Normal launches set such a file aside so the pointer uses UEVR's own UI quad with clicks on.
+    $ptrCfg = Join-Path $profileDir 'scripts\votv_pointer.txt'
+    if ($Feature -ne 'pointer-calibration' -and (Test-Path $ptrCfg)) {
+        if (Select-String -Path $ptrCfg -Pattern '^\s*ptr_(calibrate\s*=\s*1|click\s*=\s*0|screen_uevr\s*=\s*0)\b' -Quiet) {
+            $ptrOld = Join-Path $profileDir "scripts\votv_pointer.retired-$stamp.txt"
+            Move-Item $ptrCfg $ptrOld -Force -ErrorAction SilentlyContinue
+            Write-RunLog "pointer settings: calibration leftovers in votv_pointer.txt moved to $(Split-Path $ptrOld -Leaf) (pointer uses UEVR's UI quad, clicks on)"
+        }
+    }
     # Runtime: the repo baseline is the source of truth (the injector rewrites the AppData copy).
     # -Runtime OpenVR is a per-run override (SteamVR parallel test); the default stays OpenXR and
     # is restored in the finally block.
