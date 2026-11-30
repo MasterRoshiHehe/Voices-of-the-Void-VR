@@ -483,10 +483,12 @@ public:
             } catch (...) {}
         }
         // Main menu screen rows not set by the user show the HUD's current value (the menu uses it until changed)
-        for (auto& m : kMainMenuScreen) {
-            auto* r = menu_.row_for_key(m.key);
-            if (r == nullptr || menu_.store.user.count(m.key)) continue;
-            try { r->def = (float)atof(API::VR::get_mod_value<std::string>(m.uevr).c_str()); } catch (...) {}
+        for (auto& r : menu_.rows) {
+            if (menu_.store.user.count(r.key)) continue;
+            for (auto& m : kMainMenuScreen) {
+                if (r.key != m.key) continue;
+                try { r.def = (float)atof(API::VR::get_mod_value<std::string>(m.uevr).c_str()); } catch (...) {}
+            }
         }
         menu_.show_dev = menu_num("vrmenu_dev", 0) != 0;
         menu_.open(t);
