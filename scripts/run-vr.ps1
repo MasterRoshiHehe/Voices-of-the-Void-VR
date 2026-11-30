@@ -248,7 +248,7 @@ try {
         Copy-Item $ptrDll $ptrDst -Force
         Write-RunLog "pointer plugin installed: votv_pointer.dll sha256 $((Get-FileHash $ptrDll -Algorithm SHA256).Hash.Substring(0,12))"
     } else { Write-RunLog "pointer plugin: not installed ($(if (-not $Pointer) { 'no -Pointer' } elseif ($LateInject) { '-LateInject' } else { 'not built' }))" }
-    # Calibrate-Pointer.bat leaves scripts\votv_pointer.txt with ptr_calibrate=1, ptr_click=0 and, after a fit,
+    # The old Calibrate-Pointer.bat (removed 2026-11-30, user asked to drop extra launchers) left scripts\votv_pointer.txt with ptr_calibrate=1, ptr_click=0 and, after a fit,
     # ptr_screen_uevr=0 (old head-relative screen model). Run 2026-11-30_19-14-29 kept that: no clicks all run, every
     # trigger pull became a calibration corner (drone sack inventory too), and the pointer missed UEVR's quad.
     # Normal launches set such a file aside so the pointer uses UEVR's own UI quad with clicks on.
