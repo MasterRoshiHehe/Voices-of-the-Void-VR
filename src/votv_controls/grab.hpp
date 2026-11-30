@@ -205,22 +205,25 @@ struct Settings {
     int hand_pose = 0;              // grab_hand_pose: 0 auto (size curl, fist on handles), 1 fist, 2 curl below
     float hand_curl = 0.8f;         // grab_hand_curl
     float handle_depth = 2;       // grab_handle_depth: bar centre below the top of the bounds (cm)
-    bool far_carry = false;       // grab_far_carry: 1 = old far carry (the game's floating hold) when the pull is off
+    bool far_carry = false;       // grab_far_carry: 1 = allow the game's own floating carry (flat-game E pick-up from afar)
+    float adopt_cm = 25;          // grab_adopt_cm: a carry the game starts this close to the gripping hand goes into the hand
+    float catch_ms = 500;         // pull_catch_ms: after the flight, this long to close the grip and catch it before it drops
     bool pull_palm = true;        // pull_palm: 1 = aim pulls with the palm, 0 = the controller's pointing ray (old)
     float pull_cone_deg = 12;     // pull_cone_deg: how far off the palm's line an object may be
     float pull_range_cm = 200;    // pull_range_cm: farthest pull (the game's own look reach is 200 cm, armLength)
     float pull_face_deg = 60;     // pull_face_deg: palm must face away from the eyes within this angle to aim
-    bool pull_hl = true;          // pull_highlight: show the game's HUD bracket on the pull candidate
+    bool pull_hl = true;          // pull_highlight: the game's own highlight glow (eff_groundHighlight) on the pull candidate
+    float hl_scale = 1;           // pull_highlight_size: its scale
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp
 };
 
-enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Drop, Masked };
+enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Catch, Drop, Masked };
 inline const char* name(St s) {
     switch (s) {
         case St::Idle: return "idle"; case St::Pass: return "pass"; case St::Tap: return "tap"; case St::Wait: return "wait";
         case St::Hold: return "hold"; case St::Armed: return "armed"; case St::Pull: return "pull"; case St::Drop: return "drop";
-        case St::Masked: return "masked";
+        case St::Masked: return "masked"; case St::Catch: return "catch";
     }
     return "?";
 }
@@ -239,6 +242,11 @@ struct In {
     bool grabbing = false;   // mainPlayer_C.grabbing_component valid
     float turn_dps = 0;      // hand rotation speed
     float close_cms = 0;     // hand speed towards the head (+ = towards)
+    // user 2026-11-30: "I want that kind of lifting objects completely eliminated, it's only close up picking up of
+    // objects or the alyx pull". The game is carrying something this machine did not pick up (flat-game E from afar,
+    // the grip layer's plain E, a heavy drag):
+    bool foreign_near = false;   // ... and it is within adopt_cm of the use hand's palm
+    bool heavy = false;          // mainPlayer_C.grabsHeavy: the game's heavy drag (constraints, not the floating hold)
 };
 
 enum class Pose { None, Open, Grab };
@@ -249,6 +257,7 @@ struct Out {
     bool aim = false;         // aim the game's look ray at the target this tick
     bool hold = false;        // write grabLen/rotation this tick (in the hand)
     bool hold_begin = false;  // first hold tick: capture the prop's rotation relative to the hand
+    bool drop_now = false;    // call mainPlayer_C.dropGrabObject: a carry the hand doesn't hold (no floating carry)
     float pull = -1;          // 0..1 during the pull flight (eased), else -1
     Pose pose = Pose::None;
     float haptic = 0;         // amplitude, 0 = none
@@ -282,6 +291,22 @@ public:
             go(in.grip ? St::Masked : St::Idle, "stopped");
             o.mask = in.grip;
             return o;
+        }
+
+        // a carry the hand did not start: into the hand when the gripping hand is at it, else the game drops it
+        // (grace after our own drop tap so the game's drop can land first)
+        const bool ours = st_ == St::Tap || st_ == St::Wait || st_ == St::Hold || st_ == St::Pull || st_ == St::Catch || st_ == St::Drop;
+        if (in.grabbing && !ours && !s.far_carry && !(st_ == St::Idle && in.t - t0_ < 250) && st_ != St::Pass) {
+            if (in.heavy) {
+                if (!in.foreign_near) { o.drop_now = true; o.event = "grab: the game drags a heavy object you are not touching: dropped"; }
+            } else if (in.grip && in.foreign_near && s.on && st_ != St::Idle) {
+                far_ = false; go(St::Hold, "the game picked it up at your hand: held in the hand"); o.hold_begin = true; o.hold = true;
+                o.mask = true; o.pose = Pose::Grab;
+                return o;
+            } else if (in.t - drop_t_ > 300) {
+                drop_t_ = in.t; o.drop_now = true;
+                o.event = std::string("grab: the game carries something your hand is not holding (") + (in.foreign_near ? "grip not held" : "out of reach") + "): dropped, no floating carry";
+            }
         }
 
         switch (st_) {
@@ -325,13 +350,24 @@ public:
             }
             break;
         case St::Pull: {
+            // Run 2026-11-30_19-35-25: 4 of 5 pulls ended "released in flight" 30-240 ms after the flick (the hand opens
+            // as it flicks, as in Alyx), which dropped the prop where it was. The flight now always completes; the grip
+            // only matters when it arrives (held = caught, else catch_ms to close it).
             if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
-            if (!in.grip) { go(St::Drop, "released in flight"); tap_tick(); break; }
             const float a = std::clamp((float)((in.t - t0_) / (s.pull_s * 1000.0)), 0.f, 1.f);
-            if (a >= 1) { go(St::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            if (a >= 1) {
+                if (in.grip) { go(St::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+                go(St::Catch, "arrived, grip to catch"); o.pull = 1; break;
+            }
             o.pull = 1 - (1 - a) * (1 - a);   // ease out
             break;
         }
+        case St::Catch:
+            if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
+            if (in.grip) { go(St::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            if (in.t - t0_ > s.catch_ms) { go(St::Drop, "not caught: dropped at your hand"); tap_tick(); break; }
+            o.pull = 1;
+            break;
         case St::Drop:
             tap_tick();
             if (!e_down_ && e_sent_) go(in.grip ? St::Masked : St::Idle, "");
@@ -344,7 +380,7 @@ public:
         // press there), so it stays hidden for the whole hold except when the game's plain E was chosen.
         o.mask = in.grip && st_ != St::Pass && st_ != St::Idle;
         if (st_ == St::Hold) o.pose = Pose::Grab;
-        else if (st_ == St::Pull) o.pose = Pose::Open;
+        else if (st_ == St::Pull || st_ == St::Catch) o.pose = Pose::Open;
         return o;
     }
 
@@ -359,7 +395,7 @@ public:
 
 private:
     St st_ = St::Idle;
-    double t0_ = 0, tap_t_ = 0;
+    double t0_ = 0, tap_t_ = 0, drop_t_ = -1e9;
     bool grip_was_ = false, e_down_ = false, e_sent_ = false, far_ = false;
 };
 
