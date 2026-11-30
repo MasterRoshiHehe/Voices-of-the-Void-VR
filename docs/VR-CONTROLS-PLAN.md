@@ -243,8 +243,8 @@ Ordered by how much work each one blocks. Checked against the decompiled game (2
 | 2 | Grip | **C**: squeeze to hold props, toggle for tools |
 | 3 | Hold-E menu | **B now** (radial at the hand), **C later** (gestures) |
 | 4 | Holsters | **A now** (every holster = a hotbar slot), **B later** (own storage) |
-| 5 | One hand or two | **undecided**: re-explained below |
-| 6 | Touch vs pointing | **undecided**: re-explained below |
+| 5 | One hand or two | **B**: both hands can carry objects |
+| 6 | Touch vs pointing | **A + C**: touching wins, else the aimed ray, Alyx pull when far; the highlight shows which will happen |
 | 7 | Computers | **pinned**: the camera move didn't feel bad on the one screen tried; user will test more |
 | 8 | Pointer | **B** (laser for screens, fingertip in reach); maybe C later |
 | 9 | Button map | redo the whole map once, after 1-3 (now decided) |
