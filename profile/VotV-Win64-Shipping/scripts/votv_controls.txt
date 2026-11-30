@@ -162,6 +162,20 @@ typing_follow=1
 typing_slide=14
 typing_return_ms=600
 typing_flip=0
+# Doors (door_game.hpp): push swing doors with the hand, grip holds them. Menu: VR settings > Doors.
+door_on=1
+door_grip_pull=1
+door_push_k=0.5
+door_drag_gain=10
+door_touch_cm=4
+door_min_speed=8
+door_max_speed=400
+door_break_cm=35
+door_locked_sound=1
+door_heavy=1
+door_haptic=0
+door_haptic_amp=0.25
+door_log=1
 grab_on=1
 grab_reach_cm=10
 grab_hold_cm=8
@@ -204,3 +218,9 @@ body_on=1
 body_x=25
 body_y=0
 body_z=0
+# Performance (Developer > Performance): frame-time log every 30 s + one line per stutter over perf_hitch_ms;
+# hand_gpcm_cache 1 = camera hook lookups once per frame; diag_probes 1 = debug probes also in gameplay (heavy).
+perf_log=1
+perf_hitch_ms=30
+hand_gpcm_cache=1
+diag_probes=0

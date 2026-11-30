@@ -47,6 +47,7 @@ inline void build_rows(Menu& m) {
     link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
+    link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
     link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
@@ -267,6 +268,25 @@ inline void build_rows(Menu& m) {
     page("objects", "Object actions", "main");
     tog("objects", "Hold on target", "hand_use_lock", 1, "On: while you hold grip on an object, the game keeps looking at it, so its action list (ATV: Sit / Upgrades) opens and letting go picks the lit entry. Off: the list follows your hand and can slip off.");
 
+    // ---- door push mod (door.hpp / door_game.hpp): swing doors (prop_swinger_C) moved by the hand
+    page("doors", "Doors", "main");
+    tog("doors", "Push doors", "door_on", 1, "On: swing doors (not the sliding base doors) move when your hand pushes them, no E needed. Off: doors work as in the flat game.");
+    tog("doors", "Grip to pull", "door_grip_pull", 1, "On: hold grip with your hand on a door to hold it and pull it towards you. Off: grip on a door does nothing.");
+    num("doors", "Push strength", "door_push_k", 0.5f, 0.05f, 2, 0.05f, "%.2f", "How much of your hand's speed goes into the door. More: doors swing faster and further. Less: gentler.");
+    num("doors", "Pull follow", "door_drag_gain", 10, 1, 40, 1, "%.0f", "With grip held: how tightly the door follows your hand. More: snappier. Less: softer, heavier feel.");
+    link("doors", "Fine tuning", "doors_fine", "Touch distance, slowest and fastest push, and when a held door lets go.");
+    tog("doors", "Locked sound", "door_locked_sound", 1, "On: pushing a locked door plays the game's own locked sound.");
+    tog("doors", "Heavy doors", "door_heavy", 1, "On: heavy doors (cremator door, village gate) can be pushed by hand too. Off: those keep the game's E.");
+    tog("doors", "Vibrate", "door_haptic", 0, "A short buzz when your hand first touches a door.");
+    pct("doors", "Vibration strength", "door_haptic_amp", 0.25f, "Strength of the door touch buzz.");
+    { Row& r = tog("doors", "Log doors", "door_log", 1, "Writes door touches, pushes and locks to the log (for bug reports)."); r.dev = true; }
+
+    page("doors_fine", "Door fine tuning", "doors");
+    num("doors_fine", "Touch distance", "door_touch_cm", 4, 0.5f, 20, 0.5f, "%.1f cm", "How close your palm must be to a door to push it. More pushes from further away.");
+    num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
+    num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
+    num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+
     // ---- hand pickup + pull mod (grab.hpp / grab_game.hpp, votv_hand_aim.lua look-ray lock)
     page("grab", "Hand pickup", "main");
     tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
@@ -352,11 +372,19 @@ inline void build_rows(Menu& m) {
     act("dev", "Recentre view", kActRecentre, "Recentres the VR view (same as holding the menu button).");
     act("dev", "Reload settings files", kActReloadFiles, "Reads the shipped and your settings files again (after editing them by hand).");
     tog("dev", "Show developer rows", "vrmenu_dev", 0, "Shows extra rows meant for debugging (orange).");
+    link("dev", "Performance", "perf", "Frame-time log and switches for the mod's own per-frame work.");
     tog("dev", "Debug squares", "debug_squares", 0, "On: shows the debug boxes on the fingertips and at the hand's aim point. Off hides them.");
     { Row& r = tog("dev", "Hand marker box", "hand_marker_box", 1, "Debug box at the hand aim point."); r.dev = true; }
     { Row& r = tog("dev", "Touch log", "touch_log", 1, "Writes finger touch events to the UEVR log."); r.dev = true; }
     { Row& r = num("dev", "Hand bounds", "hands_bounds", 20, 1, 100, 1, "%.0f", "Bounds scale of the hand meshes (keeps them from being culled per eye)."); r.dev = true; }
     { Row& r = choice("dev", "Triangle sides", "handsp_winding", 2, {"File", "Flipped", "Both"}, "Hand mesh triangle order. Both draws whichever side faces the eye. Next start."); r.dev = true; }
+
+    // ---- performance (2026-11-30): measure stutters, A/B the mod's own per-frame work
+    page("perf", "Performance", "dev");
+    tog("perf", "Frame-time log", "perf_log", 1, "On: writes a frame-time summary every 30 s and one line per stutter to the UEVR log. Off: nothing.");
+    num("perf", "Stutter threshold", "perf_hitch_ms", 30, 15, 200, 5, "%.0f ms", "A frame longer than this counts as a stutter in the log. Lower catches smaller ones.");
+    tog("perf", "Camera hook cache", "hand_gpcm_cache", 1, "On: the hand-aim hook does its lookups once per frame instead of ~40 times. Off: old behaviour (for comparing).");
+    tog("perf", "Gameplay probes", "diag_probes", 0, "On: debug probes also run in gameplay (they walk every widget and log a lot; can stutter). Off: main menu only.");
 }
 
 }  // namespace vmenu

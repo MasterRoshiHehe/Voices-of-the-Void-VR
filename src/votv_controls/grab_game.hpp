@@ -65,6 +65,10 @@ public:
 
     // p: the pad as the mapper will see it (holster / keypad masks already applied). raw: the physical buttons.
     // use_side: 1 = right hand uses (0 left-handed). blocked: no new pick-ups. abort: give everything back.
+    // for door_game.hpp
+    static API::UObject* obj_prop_pub(API::UObject* o, const wchar_t* name) { return obj_prop(o, name); }
+    static std::string name_pub(API::UObject* o) { return name_of(o); }
+
     void tick(votv::PadState& p, uint16_t raw, double t, int use_side, bool blocked, bool abort, handmesh::HandMeshes& hands) {
         const uint16_t use_bit = use_side ? votv::PAD_RSHOULDER : votv::PAD_LSHOULDER;
         const uint16_t layer_bit = use_side ? votv::PAD_LSHOULDER : votv::PAD_RSHOULDER;
@@ -159,6 +163,7 @@ private:
     double scan_t_ = -1e9, hl_t_ = -1e9;
     int hl_ = -1;                      // HUD bracket shown (1) / hidden (0) as last sent to votv_hand_aim.lua
     API::UClass* prop_cls_ = nullptr;
+    API::UClass* swinger_cls_ = nullptr;   // prop_swinger_C: hinged doors, door_game.hpp handles them
     API::UClass* player_cls_ = nullptr;
     API::UObject* ksl_ = nullptr;   // KismetSystemLibrary default object (static calls)
     bool grip_was_ = false, aiming_ = false, have_prev_ = false;
@@ -196,6 +201,8 @@ private:
         if (!alive(actor)) { why = "no actor"; return false; }
         if (prop_cls_ == nullptr) prop_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/prop.prop_C");
         if (prop_cls_ == nullptr || !actor->is_a(prop_cls_)) { why = "not a prop"; return false; }
+        if (swinger_cls_ == nullptr) swinger_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/prop_swinger.prop_swinger_C");
+        if (swinger_cls_ != nullptr && actor->is_a(swinger_cls_)) { why = "a swing door (the hand pushes those)"; return false; }
         auto* pd = find_prop(actor->get_class(), L"propData");
         if (pd == nullptr) { why = "no propData"; return false; }
         auto* st = ((API::FStructProperty*)pd)->get_struct();

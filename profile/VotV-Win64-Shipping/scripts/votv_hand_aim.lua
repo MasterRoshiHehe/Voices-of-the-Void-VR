@@ -17,7 +17,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1 }
 local active = false
 
 local function parse_cfg(text)
@@ -124,14 +124,29 @@ local function dist(a, b) local dx, dy, dz = a.X - b.X, a.Y - b.Y, a.Z - b.Z; re
 -- drop placement) follow the hand too, which is wanted. Counts are logged with the periodic line.
 local hook_stats = { calls = 0, moved = 0, max_off = 0, locked = 0 }
 local function alive(o) return o ~= nil and UEVR_UObjectHook.exists(o) end
+-- Performance (2026-11-30, run 19-35-25): the game calls GetPlayerCameraManager ~3000 times a second (median
+-- 5914 per 2 s window, ~40 per frame). Each call used to redo the pawn/controller lookups, two existence checks
+-- and a hand read (about ten calls into the engine, each allocating). Now those are done once per frame
+-- (gpcm_frame, counted in the pre-engine tick) and every further call that frame only reads the camera manager's
+-- location and moves it if something put it back. gpcm_cache=0 (votv_controls.txt hand_gpcm_cache) = old path.
+local gpcm_frame, gpcm_seen = 0, -1
+local gpcm = { pcm = nil, loc = nil, rot = nil, ok = false }
 local function move_pcm_to_hand()
     if state.hand == nil or state.untracked or state.pawn == nil then return end
-    -- The hook can fire during a level change or respawn before the tick notices the new pawn: never touch a
-    -- component or pawn that no longer exists, or a pawn that isn't the current one.
-    if not alive(state.hand) or not alive(state.pawn) or api:get_local_pawn(0) ~= state.pawn then return end
-    local pc = api:get_player_controller(0)
-    local pcm = pc and pc.PlayerCameraManager
-    if pcm == nil then return end
+    local pcm
+    if cfg.hand_gpcm_cache ~= 0 and gpcm_seen == gpcm_frame then
+        if not gpcm.ok then return end
+        pcm = gpcm.pcm
+    else
+        gpcm_seen = gpcm_frame; gpcm.ok = false; gpcm.loc = nil; gpcm.rot = nil
+        -- The hook can fire during a level change or respawn before the tick notices the new pawn: never touch a
+        -- component or pawn that no longer exists, or a pawn that isn't the current one.
+        if not alive(state.hand) or not alive(state.pawn) or api:get_local_pawn(0) ~= state.pawn then return end
+        local pc = api:get_player_controller(0)
+        pcm = pc and pc.PlayerCameraManager
+        if pcm == nil then return end
+        gpcm.pcm = pcm; gpcm.ok = true
+    end
     if aim_lock ~= nil and kml ~= nil then
         local a = aim_lock
         local from = a.s and vec(a.s[1], a.s[2], a.s[3]) or state.hand:K2_GetComponentLocation()
@@ -141,12 +156,17 @@ local function move_pcm_to_hand()
         hook_stats.locked = hook_stats.locked + 1
         return
     end
-    local loc = state.hand:K2_GetComponentLocation()
+    local loc = gpcm.loc
+    if loc == nil or cfg.hand_gpcm_cache == 0 then loc = state.hand:K2_GetComponentLocation(); gpcm.loc = loc end
     local off = dist(pcm:K2_GetActorLocation(), loc)
     hook_stats.calls = hook_stats.calls + 1
     if off > 0.5 then hook_stats.moved = hook_stats.moved + 1 end
     if off > hook_stats.max_off then hook_stats.max_off = off end
-    if off > 0.5 then pcm:K2_SetActorLocationAndRotation(loc, state.hand:K2_GetComponentRotation(), false, hit, false) end
+    if off > 0.5 then
+        local r = gpcm.rot
+        if r == nil or cfg.hand_gpcm_cache == 0 then r = state.hand:K2_GetComponentRotation(); gpcm.rot = r end
+        pcm:K2_SetActorLocationAndRotation(loc, r, false, hit, false)
+    end
 end
 local gpcm_hooked = false
 hook_gpcm = function()
@@ -319,6 +339,7 @@ local function sub(a, b) return { X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z } 
 
 local pre_t = 0
 uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
+    gpcm_frame = gpcm_frame + 1   -- new frame: the GetPlayerCameraManager hook redoes its lookups once
     if not active or cfg.hand_aim == 0 or state.hand == nil or state.untracked then return end
     pcall(function()
         local pcm = api:get_player_controller(0).PlayerCameraManager
