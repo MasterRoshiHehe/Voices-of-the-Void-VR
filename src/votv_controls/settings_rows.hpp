@@ -367,11 +367,19 @@ inline void build_rows(Menu& m) {
     act("dev", "Recentre view", kActRecentre, "Recentres the VR view (same as holding the menu button).");
     act("dev", "Reload settings files", kActReloadFiles, "Reads the shipped and your settings files again (after editing them by hand).");
     tog("dev", "Show developer rows", "vrmenu_dev", 0, "Shows extra rows meant for debugging (orange).");
+    link("dev", "Performance", "perf", "Frame-time log and switches for the mod's own per-frame work.");
     tog("dev", "Debug squares", "debug_squares", 0, "On: shows the debug boxes on the fingertips and at the hand's aim point. Off hides them.");
     { Row& r = tog("dev", "Hand marker box", "hand_marker_box", 1, "Debug box at the hand aim point."); r.dev = true; }
     { Row& r = tog("dev", "Touch log", "touch_log", 1, "Writes finger touch events to the UEVR log."); r.dev = true; }
     { Row& r = num("dev", "Hand bounds", "hands_bounds", 20, 1, 100, 1, "%.0f", "Bounds scale of the hand meshes (keeps them from being culled per eye)."); r.dev = true; }
     { Row& r = choice("dev", "Triangle sides", "handsp_winding", 2, {"File", "Flipped", "Both"}, "Hand mesh triangle order. Both draws whichever side faces the eye. Next start."); r.dev = true; }
+
+    // ---- performance (2026-11-30): measure stutters, A/B the mod's own per-frame work
+    page("perf", "Performance", "dev");
+    tog("perf", "Frame-time log", "perf_log", 1, "On: writes a frame-time summary every 30 s and one line per stutter to the UEVR log. Off: nothing.");
+    num("perf", "Stutter threshold", "perf_hitch_ms", 30, 15, 200, 5, "%.0f ms", "A frame longer than this counts as a stutter in the log. Lower catches smaller ones.");
+    tog("perf", "Camera hook cache", "hand_gpcm_cache", 1, "On: the hand-aim hook does its lookups once per frame instead of ~40 times. Off: old behaviour (for comparing).");
+    tog("perf", "Gameplay probes", "diag_probes", 0, "On: debug probes also run in gameplay (they walk every widget and log a lot; can stutter). Off: main menu only.");
 }
 
 }  // namespace vmenu

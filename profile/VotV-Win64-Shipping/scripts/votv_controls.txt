@@ -217,3 +217,9 @@ body_on=1
 body_x=25
 body_y=0
 body_z=0
+# Performance (Developer > Performance): frame-time log every 30 s + one line per stutter over perf_hitch_ms;
+# hand_gpcm_cache 1 = camera hook lookups once per frame; diag_probes 1 = debug probes also in gameplay (heavy).
+perf_log=1
+perf_hitch_ms=30
+hand_gpcm_cache=1
+diag_probes=0
