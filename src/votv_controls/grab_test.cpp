@@ -135,8 +135,9 @@ int main() {
         in.grip = false; for (int i = 0; i < 10; ++i) r.tick(in);
         CHECK(r.m.state() == St::Idle && r.downs == 2 && r.ups == 2);
     }
-    // pull towards you also pulls; release in flight drops (E) so it keeps flying
-    {
+    // pull towards you also pulls; the hand opens in flight (Alyx flick): the flight still completes, then the
+    // grip catches it within catch_ms; not caught -> dropped at the hand (E)
+    for (int caught = 0; caught < 2; ++caught) {
         Run r; In in; in.grip = true; in.at_ray = true;
         r.tick(in); in.at_ray = false;
         for (int i = 0; i < 15; ++i) r.tick(in);
@@ -145,9 +146,55 @@ int main() {
         for (int i = 0; i < 20; ++i) r.tick(in);
         in.grabbing = true; r.tick(in); CHECK(r.m.state() == St::Pull);
         r.tick(in);
-        in.grip = false; Out o = r.tick(in); CHECK(r.m.state() == St::Drop && o.e_down);
-        for (int i = 0; i < 10; ++i) r.tick(in);
-        CHECK(r.m.state() == St::Idle && !r.e_held);
+        in.grip = false; Out o = r.tick(in); CHECK(r.m.state() == St::Pull && !o.e_down && !o.mask && o.pull > 0);
+        for (int i = 0; i < 60 && r.m.state() == St::Pull; ++i) r.tick(in);
+        CHECK(r.m.state() == St::Catch && r.last.pull == 1 && r.last.pose == Pose::Open);
+        if (caught) {
+            r.tick(in); in.grip = true; o = r.tick(in);
+            CHECK(r.m.state() == St::Hold && o.hold_begin && o.mask);
+        } else {
+            for (int i = 0; i < 60 && r.m.state() == St::Catch; ++i) r.tick(in);
+            CHECK(r.m.state() == St::Drop);
+            for (int i = 0; i < 10; ++i) r.tick(in);
+            CHECK(r.m.state() == St::Idle && !r.e_held && r.downs == 2);
+        }
+    }
+    // no floating carry: the game carries something the hand didn't take
+    {
+        // far (plain E from afar, e.g. a short grip on the ATV): dropped at once, then at most every 300 ms
+        Run r; In in; in.grabbing = true;
+        Out o = r.tick(in); CHECK(o.drop_now);
+        int drops = 0;
+        for (int i = 0; i < 20; ++i) { o = r.tick(in); if (o.drop_now) ++drops; }
+        CHECK(drops == 0 && r.m.state() == St::Idle);
+        // right after our own drop tap the game gets 250 ms to let go before we drop again
+        {
+            Run q; In a; a.grip = true; a.at_palm = true;
+            q.tick(a); a.at_palm = false;
+            for (int i = 0; i < 20; ++i) q.tick(a);
+            a.grabbing = true; q.tick(a); CHECK(q.m.state() == St::Hold);
+            a.grip = false; for (int i = 0; i < 8; ++i) q.tick(a);
+            CHECK(q.m.state() == St::Idle);
+            o = q.tick(a); CHECK(!o.drop_now);
+        }
+        // grip layer held (Pass): left alone until the grip is let go
+        Run p; In g; g.grip = true; g.layer = true; p.tick(g); CHECK(p.m.state() == St::Pass);
+        g.grabbing = true; for (int i = 0; i < 40; ++i) { o = p.tick(g); CHECK(!o.drop_now); }
+        // allowed with far_carry
+        Run f; f.m.s.far_carry = true; In h; h.grabbing = true;
+        for (int i = 0; i < 40; ++i) { o = f.tick(h); CHECK(!o.drop_now); }
+        // heavy drag at the hand stays the game's, from afar it is dropped
+        Run k; In hv; hv.grabbing = true; hv.heavy = true; hv.foreign_near = true;
+        for (int i = 0; i < 40; ++i) { o = k.tick(hv); CHECK(!o.drop_now); }
+        hv.foreign_near = false; drops = 0;
+        for (int i = 0; i < 40; ++i) { o = k.tick(hv); if (o.drop_now) ++drops; }
+        CHECK(drops >= 1);
+        // started at the gripping hand while ours was masked (game took it late): into the hand
+        Run m; In n; n.grip = true; n.at_palm = true;
+        for (int i = 0; i < 60; ++i) { m.tick(n); n.at_palm = false; }
+        CHECK(m.m.state() == St::Masked);
+        n.grabbing = true; n.foreign_near = true; o = m.tick(n);
+        CHECK(m.m.state() == St::Hold && o.hold_begin && o.mask && !o.drop_now);
     }
     // pull off: far prop does nothing (no old floating carry) unless far_carry
     {

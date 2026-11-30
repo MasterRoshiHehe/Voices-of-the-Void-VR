@@ -8,6 +8,7 @@ hand_gpcm_hook=1
 hand_marker_box=1
 debug_squares=0
 hand_hide_flat_marker=1
+hand_use_lock=1
 hand_arms=0
 hand_log_s=2
 ctl_snap_turn=0
@@ -210,6 +211,9 @@ pull_palm=1
 pull_cone_deg=12
 pull_range_cm=200
 pull_highlight=1
+pull_highlight_size=1
+pull_catch_ms=500
+grab_adopt_cm=25
 pull_face_deg=60
 # Shoulder backpack (shoulder.hpp, menu Hand pickup > Shoulder backpack): let go of a held object over a shoulder
 # = into the game's inventory. Zones: stash_r_cm radius, centred stash_x forward / stash_y out / stash_z up (cm from the eyes).
@@ -224,3 +228,9 @@ body_on=1
 body_x=25
 body_y=0
 body_z=0
+# Performance (Developer > Performance): frame-time log every 30 s + one line per stutter over perf_hitch_ms;
+# hand_gpcm_cache 1 = camera hook lookups once per frame; diag_probes 1 = debug probes also in gameplay (heavy).
+perf_log=1
+perf_hitch_ms=30
+hand_gpcm_cache=1
+diag_probes=0
