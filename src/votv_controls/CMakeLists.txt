@@ -40,3 +40,6 @@ target_include_directories(head_pose_test PRIVATE ${UEVR_INCLUDE})
 # Groundwork, not used by the plugin yet: body/hip estimate + holster zones (body.hpp), hold-E radial pick
 # (radial.hpp), tool gestures (gestures.hpp).
 add_executable(groundwork_test groundwork_test.cpp)
+
+# Sliding base doors: red handle area (slide.hpp, no UEVR).
+add_executable(slide_test slide_test.cpp)

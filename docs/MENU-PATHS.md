@@ -124,6 +124,7 @@ Open the menu: hold left grip + press B. Values autosave.
 | Hand slide | Typing hands > Fingers > Hand slide | `typing_follow` |
 | Log keys | Typing hands > Fingers > Log keys | `typing_log` |
 | Hold on target | Object actions > Hold on target | `hand_use_lock` |
+| Wake up where you fell | Object actions > Wake up where you fell | `hand_ragdoll_head` |
 | Push doors | Doors > Push doors | `door_on` |
 | Grip to pull | Doors > Grip to pull | `door_grip_pull` |
 | Push strength | Doors > Push strength | `door_push_k` |
@@ -137,6 +138,14 @@ Open the menu: hold left grip + press B. Values autosave.
 | Slowest push | Doors > Door fine tuning > Slowest push | `door_min_speed` |
 | Fastest push | Doors > Door fine tuning > Fastest push | `door_max_speed` |
 | Let go distance | Doors > Door fine tuning > Let go distance | `door_break_cm` |
+| Grip on handle opens | Doors > Sliding doors > Grip on handle opens | `slide_on` |
+| Reach | Doors > Sliding doors > Reach | `slide_reach_cm` |
+| Handle width | Doors > Sliding doors > Handle width | `slide_half_w_cm` |
+| Handle bottom | Doors > Sliding doors > Handle bottom | `slide_low_cm` |
+| Handle top | Doors > Sliding doors > Handle top | `slide_high_cm` |
+| Vibrate | Doors > Sliding doors > Vibrate | `slide_haptic` |
+| Vibration strength | Doors > Sliding doors > Vibration strength | `slide_haptic_amp` |
+| Log sliding doors | Doors > Sliding doors > Log sliding doors | `slide_log` |
 | Eat at the mouth | Eating > Eat at the mouth | `eat_on` |
 | Mouth reach | Eating > Mouth reach | `eat_mouth_cm` |
 | Mouth forward | Eating > Mouth forward | `eat_fwd_cm` |

@@ -296,6 +296,7 @@ inline void build_rows(Menu& m) {
     tog("doors", "Heavy doors", "door_heavy", 1, "On: heavy doors (cremator door, village gate) can be pushed by hand too. Off: those keep the game's E.");
     tog("doors", "Vibrate", "door_haptic", 0, "A short buzz when your hand first touches a door.");
     pct("doors", "Vibration strength", "door_haptic_amp", 0.25f, "Strength of the door touch buzz.");
+    link("doors", "Sliding doors", "slide", "Sliding base doors: touch a red handle in the middle of the door and press grip to open it.");
     { Row& r = tog("doors", "Log doors", "door_log", 1, "Writes door touches, pushes and locks to the log (for bug reports)."); r.dev = true; }
 
     page("doors_fine", "Door fine tuning", "doors");
@@ -303,6 +304,17 @@ inline void build_rows(Menu& m) {
     num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
     num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
     num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+
+    // ---- sliding base doors (slide.hpp / slide_game.hpp): red handle + grip = the game's Open
+    page("slide", "Sliding doors", "doors");
+    tog("slide", "Grip on handle opens", "slide_on", 1, "On: touch a red handle in the middle of a sliding base door with either hand and press grip: the door opens (the game's own Open, so power, locks and jams still apply). Off: use E as in the flat game.");
+    num("slide", "Reach", "slide_reach_cm", 8, 1, 30, 1, "%.0f cm", "How close your palm or fingertip must be to the handle. More: works from further away.");
+    num("slide", "Handle width", "slide_half_w_cm", 20, 2, 100, 1, "%.0f cm", "How far left and right of the middle of the door counts as the handle.");
+    num("slide", "Handle bottom", "slide_low_cm", 70, 0, 250, 5, "%.0f cm", "Lowest point of the handle, measured up from the bottom of the door.");
+    num("slide", "Handle top", "slide_high_cm", 150, 0, 250, 5, "%.0f cm", "Highest point of the handle, measured up from the bottom of the door.");
+    tog("slide", "Vibrate", "slide_haptic", 0, "A short buzz when your hand reaches a handle.");
+    pct("slide", "Vibration strength", "slide_haptic_amp", 0.25f, "Strength of the handle buzz.");
+    { Row& r = tog("slide", "Log sliding doors", "slide_log", 1, "Writes handle touches and opens to the log (for bug reports)."); r.dev = true; }
 
     // ---- eating mod (eat.hpp / eat_game.hpp): food held at the mouth = the game's Use (a bite)
     page("eat", "Eating", "main");
