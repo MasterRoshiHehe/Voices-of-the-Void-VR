@@ -49,6 +49,7 @@ inline void build_rows(Menu& m) {
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
     link("main", "Eating", "eat", "Eating mod: hold food to your mouth to take a bite.");
+    link("main", "Tearing packets", "tear", "Tear mod: hold a packet (MRE, medkit pack) in one hand, grip it with the other and pull apart to rip it open.");
     link("main", "Notes", "notes", "World notes mod: a note's text printed on the paper you hold, no reading menu needed.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
@@ -313,6 +314,16 @@ inline void build_rows(Menu& m) {
     tog("eat", "Vibrate", "eat_haptic", 0, "A short buzz in the hand on each bite.");
     pct("eat", "Vibration strength", "eat_haptic_amp", 0.3f, "Strength of the bite buzz.");
     { Row& r = tog("eat", "Log eating", "eat_log", 1, "Writes each bite and the hunger before and after to the log (for bug reports)."); r.dev = true; }
+    // ---- tear mod (tear.hpp / tear_game.hpp): packet pulled apart with both hands = the game's Use (open)
+    page("tear", "Tearing packets", "main");
+    tog("tear", "Tear with both hands", "tear_on", 1, "On: hold a packet (MRE, medkit pack) in one hand, grip it with the other hand and pull your hands apart: it stretches, then rips and the contents fall out. Off: open it the flat way.");
+    num("tear", "Second hand reach", "tear_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your free hand must be to the packet for its grip to take hold of it.");
+    num("tear", "Pull distance", "tear_pull_cm", 12, 2, 60, 1, "%.0f cm", "How far further apart your hands must go (from where they were when you took hold) to stretch it fully.");
+    num("tear", "Resistance time", "tear_hold_ms", 900, 0, 5000, 50, "%.0f ms", "How long you must keep it fully stretched before it gives way. Easing off makes it build back up.");
+    pct("tear", "Stretch look", "tear_stretch", 0.25f, "How much longer the packet looks while you pull it. 0 = it does not stretch.");
+    tog("tear", "Vibrate", "tear_haptic", 1, "Both hands buzz harder the more it is stretched, and once when it rips.");
+    pct("tear", "Vibration strength", "tear_haptic_amp", 0.4f, "Strength of the stretch and rip buzz.");
+    { Row& r = tog("tear", "Log tearing", "tear_log", 1, "Writes each grip, let-go and rip with the hand distances to the log (for bug reports)."); r.dev = true; }
 
     // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper
     page("notes", "Notes", "main");

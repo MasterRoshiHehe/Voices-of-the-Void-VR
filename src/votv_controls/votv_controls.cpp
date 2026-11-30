@@ -32,6 +32,7 @@
 #include "door_game.hpp"
 #include "notes_game.hpp"
 #include "eat_game.hpp"
+#include "tear_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -106,6 +107,7 @@ public:
         notes_.event = [this](const std::string& e) { event(e); };
         eat_.event = [this](const std::string& e) { event(e); };
         eat_.head_rot = grab_.head_rot;   // eye midpoint + yaw/pitch for the mouth point
+        tear_.event = [this](const std::string& e) { event(e); };
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
@@ -174,6 +176,7 @@ public:
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
             grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
             doors_.release_all();
+            tear_.release(hands_, grab_.active_side(use_side));
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
@@ -188,6 +191,8 @@ public:
         doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
         eat_.tick(t, grab_.active_side(use_side), menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
+        // packet in one hand, other hand grips it and pulls: the game's Use = torn open (tear_game.hpp)
+        tear_.tick(p, raw_buttons, t, grab_.active_side(use_side), menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);   // the hand that carries it (either hand)
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
@@ -716,6 +721,7 @@ private:
     doorgame::DoorGlue doors_;
     notesgame::NoteGlue notes_;
     eatgame::EatGlue eat_;
+    teargame::TearGlue tear_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -1037,6 +1043,23 @@ private:
             }
             log("eat (effective): on=%d mouth=%.0fcm point=%.0fcm forward %.0fcm down hold=%.0fms bite=%.0fms haptic=%d log=%d foods=%s",
                 e.on, e.mouth_cm, e.fwd_cm, e.down_cm, e.hold_ms, e.bite_ms, e.haptic, e.log, e.foods.c_str());
+        }
+        {   // tearing packets open with both hands (tear.hpp Settings)
+            auto& e = tear_.s;
+            e.on = num("tear_on", 1) != 0;
+            e.reach_cm = std::clamp(num("tear_reach_cm", 10), 2.f, 40.f);
+            e.pull_cm = std::clamp(num("tear_pull_cm", 12), 2.f, 60.f);
+            e.hold_ms = std::clamp(num("tear_hold_ms", 900), 0.f, 5000.f);
+            e.stretch = std::clamp(num("tear_stretch", 0.25f), 0.f, 1.f);
+            e.haptic = num("tear_haptic", 1) != 0;
+            e.haptic_amp = std::clamp(num("tear_haptic_amp", 0.4f), 0.f, 1.f);
+            e.log = num("tear_log", 1) != 0;
+            {   // tear_items=class,class (text, not a menu row)
+                auto pos = text.find("tear_items=");
+                if (pos != std::string::npos) { pos += 11; auto end = text.find('\n', pos); e.items = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
+            }
+            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f log=%d items=%s",
+                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.log, e.items.c_str());
         }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)

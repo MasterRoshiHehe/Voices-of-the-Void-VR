@@ -146,6 +146,14 @@ Open the menu: hold left grip + press B. Values autosave.
 | Vibrate | Eating > Vibrate | `eat_haptic` |
 | Vibration strength | Eating > Vibration strength | `eat_haptic_amp` |
 | Log eating | Eating > Log eating | `eat_log` |
+| Tear with both hands | Tearing packets > Tear with both hands | `tear_on` |
+| Second hand reach | Tearing packets > Second hand reach | `tear_reach_cm` |
+| Pull distance | Tearing packets > Pull distance | `tear_pull_cm` |
+| Resistance time | Tearing packets > Resistance time | `tear_hold_ms` |
+| Stretch look | Tearing packets > Stretch look | `tear_stretch` |
+| Vibrate | Tearing packets > Vibrate | `tear_haptic` |
+| Vibration strength | Tearing packets > Vibration strength | `tear_haptic_amp` |
+| Log tearing | Tearing packets > Log tearing | `tear_log` |
 | Text on paper | Notes > Text on paper | `notes_on` |
 | Letter size | Notes > Letter size | `notes_text_cm` |
 | Shrink long pages | Notes > Shrink long pages | `notes_fit` |
