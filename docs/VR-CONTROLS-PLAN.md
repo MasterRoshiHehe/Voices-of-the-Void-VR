@@ -17,7 +17,7 @@ left stick walk, smooth turn, the rest from the CONTROLS.md §7 button map.
   you (`grabHandle`, `pickupObject`). It's not in your hand. Heavy objects get dragged instead.
 - **Hands.** You have a **main hand** and an **off hand** (`holdingActor_main`, `holdingActor_offHand`). A
   tool held there gets LMB/RMB/wheel sent to it (`playerHandUse_LMB/RMB`).
-- **Hotbar.** 10 quick slots (keys 1-0). Items go in and out of the main hand from there
+- **Hotbar.** 9 quick slots (keys 1-9; no `hotbar_0` event in the game). Items go in and out of the main hand from there
   (`Add Object To Free Hotbar Slot`, `hotkeyAction`).
 - **Inventory (Tab).** A grid screen: backpack/pockets, plus **equipment slots** for worn things. Worn
   equipment (`prop_equipment_*`) works passively once equipped: clothes, armour, flashlight, EMF, Geiger,
@@ -194,7 +194,7 @@ signals to drives, process and sell them, and keep the base powered and repaired
 | Open inventory | Tab | ✅ Y | **reach over the shoulder and grip** (backpack holster) |
 | Move items in the inventory grid (`ui_FreeLayoutInventory`) | mouse drag | 🟡 menu pointer | laser pointer + trigger drag; later a 3D backpack you look into |
 | Equip / unequip worn items | drag to slot, hold E → Equip | 🟡 | put it on: hat to the head, glasses to the eyes, clothes to the chest |
-| Hotbar select 1-0 | number keys | ❌ keyboard | **body holsters = hotbar slots** (§0, §1) |
+| Hotbar select 1-9 | number keys | ❌ keyboard | **body holsters = hotbar slots** (§0, §1) |
 | Scroll hotbar | wheel (if not holding) | ✅ right stick up/down | keep as fallback |
 | Put hand item in hotbar | hotbar key | ❌ | put it back in its holster |
 | Off hand | T | ✅ left grip + B | left-hand holster grabs go to the off hand |
@@ -234,6 +234,25 @@ signals to drives, process and sell them, and keep the base powered and repaired
 ## 5. Open design decisions (decide before building more features)
 
 Ordered by how much work each one blocks. Checked against the decompiled game (2026-11-30).
+
+**User answers, 2026-11-30:**
+
+| # | Decision | Answer |
+|---|---|---|
+| 1 | Holding | **C**: props on the game's physics handle aimed at the hand, tools glued to the hand |
+| 2 | Grip | **C**: squeeze to hold props, toggle for tools |
+| 3 | Hold-E menu | **B now** (radial at the hand), **C later** (gestures) |
+| 4 | Holsters | **A now** (every holster = a hotbar slot), **B later** (own storage) |
+| 5 | One hand or two | **undecided**: re-explained below |
+| 6 | Touch vs pointing | **undecided**: re-explained below |
+| 7 | Computers | **pinned**: the camera move didn't feel bad on the one screen tried; user will test more |
+| 8 | Pointer | **B** (laser for screens, fingertip in reach); maybe C later |
+| 9 | Button map | redo the whole map once, after 1-3 (now decided) |
+| 10 | Hip | **B**: hip follows the body, not the head |
+| 11 | Crouch | **C**: button and real crouch |
+| 12 | Tool gestures vs trigger | **undecided**: user will test what feels natural |
+| 13 | Walls | walls stop hands and held objects like in real life |
+| 14 | HUD | **C later**: hints near objects, needs on the wrist |
 
 ### 1. What "holding something" means
 **Game:** a carried prop isn't in your hand. A physics handle (`grabHandle`) pulls it every tick toward a point in front of the camera, so walls still stop it and heavy things drag. Tools (flashlight, shovel...) are a different path: they're attached to a `weapon` socket on the arms.
@@ -279,6 +298,10 @@ Ordered by how much work each one blocks. Checked against the decompiled game (2
 - B. Add our own second physics handle so both hands carry props.
 - C. A now, B later.
 **Recommend C.** Also decide: is left-handed mode a full mirror?
+**Plain version (user asked, 2026-11-30):** in the game you can carry only one loose object at a time. Should
+VR let you pick up a loose object with each hand (two at once)? A = only the right hand picks up objects, the
+left hand only takes tools. B = both hands can pick up objects (extra work, the game has no such thing).
+C = start with A, add B later.
 
 ### 6. Near vs far interaction priority
 **Game:** everything goes through one ray from the aim point (`arm()` → `LookAtFunction`).
@@ -288,6 +311,11 @@ Ordered by how much work each one blocks. Checked against the decompiled game (2
 - B. Pose decides: pointing finger = press/poke, fist = grab, open hand aimed = pull.
 - C. Distance bands: touch < 15 cm, ray up to the game's reach (200 cm), the Alyx pull beyond that.
 **Recommend A + C**, with the highlight showing which one will happen.
+**Plain version (user asked, 2026-11-30):** the same grip button can mean "grab what my hand is touching" or
+"grab what my hand is pointing at across the room". When both are possible, which wins? A = if your hand
+touches something, that wins; otherwise the thing you point at. B = your hand shape decides (finger out =
+press, fist = grab, open hand = pull from afar). C = by distance: touching = grab, a short way off = the
+normal use ray, far away = the Alyx-style pull.
 
 ### 7. Computers and screens
 **Game:** using a radar/satellite console, laptop or PC calls `Enter Interface`, which moves and turns the camera to the screen on its own (`makeLookAt`), and sets the movement mode.
