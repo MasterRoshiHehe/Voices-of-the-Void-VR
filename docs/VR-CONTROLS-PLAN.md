@@ -230,3 +230,121 @@ signals to drives, process and sell them, and keep the base powered and repaired
 - Whether worn EMF/Geiger/detector show anything on the HUD while equipped, or only when held.
 - Where Drop (R) goes now that B is the settings menu (suggest: left grip + trigger until physical drop).
 - Whether wrist readouts (watch, compass) render a usable display on their models.
+
+## 5. Open design decisions (decide before building more features)
+
+Ordered by how much work each one blocks. Checked against the decompiled game (2026-11-30).
+
+### 1. What "holding something" means
+**Game:** a carried prop isn't in your hand. A physics handle (`grabHandle`) pulls it every tick toward a point in front of the camera, so walls still stop it and heavy things drag. Tools (flashlight, shovel...) are a different path: they're attached to a `weapon` socket on the arms.
+**Blocks:** physical pickup, grab poses, throws, Alyx pull, eating, holsters, two-handed items.
+**Options:**
+- A. Keep the game's physics handle, but aim it at your hand (stiff). Walls still block, mass still matters.
+- B. Glue the object to the hand. Looks perfect, but it passes through walls and can break physics.
+- C. Mix: props use A, tools use B (attach to the hand like the game attaches to the arms).
+**Recommend C.** It follows how the game already splits props and tools.
+
+### 2. Grip: hold-to-hold, or press-to-toggle
+**Game:** E is press-to-pick-up and R drops. Hold E opens the action menu. The game has settings for what press E / hold E / press R / hold R do (`hotkeyAction_pressE/holdE/pressR/holdR`, with swap options).
+**Blocks:** drop, throw, the action menu, the button map, the Alyx catch.
+**Options:**
+- A. Hold-to-hold (Alyx style): squeeze = hold, open the hand = drop or throw.
+- B. Toggle like the game: press grip to pick up, press again to drop.
+- C. Hold-to-hold for props, toggle for tools (so you don't squeeze for a whole shovel dig).
+**Recommend C**, with a setting for "always hold".
+
+### 3. Where the hold-E action menu goes
+**Game:** many things are only reachable there (Eat, Open, Equip, Sleep, Toggle...). It's a list on the flat HUD (`buildActionList`, `getActionOptions`).
+**Blocks:** eating, sleeping, equipping, most furniture, and it depends on 2 (grip can't be both "hold to carry" and "hold for menu").
+**Options:**
+- A. A separate button (e.g. right A) opens it, stick or pointer picks.
+- B. Radial menu at the hand: hold the button, tilt toward the option, release.
+- C. Replace common entries with gestures (food to mouth = Eat) and keep A for the rest.
+**Recommend B now, C over time.**
+
+### 4. Holster model: hotbar slots or our own
+**Game:** the hotbar is the quick-access store. Its size isn't fixed: worn gear adds slots (`hotbarSize + hotbarAdd` → `setHotbarCapacity`), and the HUD shows up to 8 plus the off hand. Worn gadgets (flashlight, EMF, Geiger, detector) sit in equipment slots instead and work passively while worn.
+**Blocks:** every holster, the Alyx catch-to-equip, inventory.
+**Options:**
+- A. Each holster spot = one hotbar slot. Holsters unlock as you wear gear, so it matches the game.
+- B. Our own holster storage, outside the game's inventory. Free layout, but saves and weight are ours to handle.
+- C. Two kinds: worn gadgets get fixed body spots (like the flashlight now), everything else uses hotbar-slot holsters.
+**Recommend C.**
+
+### 5. One hand or two
+**Game:** one carry handle (plus a heavy-drag one), and two tool slots (main and off hand). There's no "carry a prop in each hand".
+**Blocks:** left-hand pickup, two-handed tools (rifle, shovel), handing items between hands.
+**Options:**
+- A. Right hand carries, left hand only takes off-hand tools (what the game supports).
+- B. Add our own second physics handle so both hands carry props.
+- C. A now, B later.
+**Recommend C.** Also decide: is left-handed mode a full mirror?
+
+### 6. Near vs far interaction priority
+**Game:** everything goes through one ray from the aim point (`arm()` → `LookAtFunction`).
+**Blocks:** fingertip buttons, physical pickup, the Alyx pull, the pointer — they all want the same grip and trigger.
+**Options:**
+- A. Touch first: if the hand touches something, use that, otherwise use the ray.
+- B. Pose decides: pointing finger = press/poke, fist = grab, open hand aimed = pull.
+- C. Distance bands: touch < 15 cm, ray up to the game's reach (200 cm), the Alyx pull beyond that.
+**Recommend A + C**, with the highlight showing which one will happen.
+
+### 7. Computers and screens
+**Game:** using a radar/satellite console, laptop or PC calls `Enter Interface`, which moves and turns the camera to the screen on its own (`makeLookAt`), and sets the movement mode.
+**Blocks:** the whole job loop (signals), and comfort: a forced camera move in VR causes nausea.
+**Options:**
+- A. Let the game move you, but fade to black during the move.
+- B. Block the camera move: you stay put and look at the screen yourself.
+- C. B, plus show the screen as a flat panel in front of you.
+**Recommend B, A as a fallback.** Then decide input: physical keyboard (current), pointer, or virtual keys.
+
+### 8. Pointer consistency
+**Today:** flat menus use a laser; the world uses the hand ray with no visible beam. The game has a `WidgetInteraction` on the camera for world screens.
+**Blocks:** inventory grid, PCs, ATM, action menu, settings menu.
+**Options:**
+- A. One laser everywhere, shown only when aimed at UI.
+- B. Laser for UI, fingertip for anything in reach.
+- C. Fingertip only, screens brought into reach.
+**Recommend B.**
+
+### 9. The button map after physical hands
+Grip, trigger and face buttons all get reassigned once 1-3 are decided. B is now the settings menu, so Drop has no button. **Decide the whole map once, after 1-3.** Avoid patching it one button at a time.
+
+### 10. Body reference for holsters
+There's no hip tracker, so the hip has to be guessed from the head.
+**Blocks:** every holster.
+**Options:**
+- A. Hip follows the head's yaw, smoothed (common).
+- B. Hip follows where the hands/body face over time (better when looking around).
+- C. A, plus a height calibration (stand straight, press a button).
+**Recommend B + C.** Also decide: is seated play supported? Seated changes every height-based spot.
+
+### 11. Real crouch vs game crouch
+**Game:** crouch shrinks the collision capsule (`K2_OnStartCrouch`), so you fit under things.
+**Options:**
+- A. Button only.
+- B. Real head height triggers the game crouch below a threshold.
+- C. Both.
+**Recommend C.** Real crouching without the capsule change means your head clips through things you can't fit under.
+
+### 12. Gestures vs trigger for tool actions
+**Game:** tools act on LMB and play an arm animation (`playFPAnim`, montages on the hidden arms).
+**Options:**
+- A. Trigger only.
+- B. Gestures only (dig, swing, scrub).
+- C. Trigger always works, gestures are optional extras per tool.
+**Recommend C.** Gestures need per-tool work, and the trigger keeps everything playable meanwhile.
+
+### 13. Hands vs walls
+When the hand goes into a wall:
+- A. The hand goes through.
+- B. A ghost hand goes through, the real one stops.
+- C. The held object stops (physics), the hand stays free.
+**Recommend C** (comes free with 1A). Plus a speed cap on thrown heavy objects: they have no CCD and can tunnel through walls.
+
+### 14. HUD placement
+Hints, needs (hunger, sleep, health), hotbar and the item marker are all flat screen-space today.
+- A. Head-locked.
+- B. Wrist display.
+- C. Hints near the hand or object, needs on the wrist.
+**Recommend C later.** Not blocking, but decide before building wrist items (watch, compass).
