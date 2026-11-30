@@ -739,3 +739,9 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 ## 2026-11-30 palm pull fix (feature/palm-pull-fix)
 - Run 2026-11-30_19-14-29: every palm pull armed and flicked but "the game did not carry it" (lookAtActor went to none during the E tap); the idle lock was on for 100 % of look-ray calls (pcm-vs-hand ~90 deg), i.e. a palm candidate nearly always existed with the controller held normally.
 - Fix: the far lock ray now starts just in front of the prop on the palm side (like the near lock), not at the controller; the palm aims only while it faces away from the eyes (`pull_face_deg` 60, menu Pull far objects > Palm facing out).
+
+## 2026-11-30 multi-action objects (feature/multi-interaction)
+
+- Survey of all 286 `getActionOptions` classes: docs/MULTI-ACTIONS.md (40 objects list 2+ actions, 103 loose props add Use next to Grab).
+- ATV mount cause (run 2026-11-30_19-35-25): Sit is only in the hold-E list; short grips = Grab (drag); the 0.99 s hold at 19:48:58 lost `lookAtActor` 0.21 s after E down (hand ray moved during the squeeze), before the 0.2-0.25 s list timer.
+- Fix: `votv_hand_aim.lua` use lock: while the game's E is held (pawn.input_use) and nothing is carried, the look ray stays from the hand's press position to `lookatBox` (hit point at the press). Plugin `votv_aim` locks win; 10 s cap. Setting `hand_use_lock` (menu VR settings > Object actions > Hold on target). Logs "[votv-hand] use lock on/off".
