@@ -215,6 +215,13 @@ struct Settings {
     bool stash = true;            // stash_on: grip released with the hand over a shoulder = into the backpack (shoulder.hpp)
     bool pull_hl = true;          // pull_highlight: the game's own highlight glow (eff_groundHighlight) on the pull candidate
     float hl_scale = 1;           // pull_highlight_size: its scale
+    // either hand / both hands (user 2026-11-30: "let me be able to do that with either hand ... hold an item with
+    // both hands at the same time ... swap which hand I am currently holding an item with"). The game carries one
+    // loose object (one grabHandle, mainPlayer_C), so both hands share it: the second hand gripping the held object
+    // joins it, letting go with the first hand leaves it in the second (the swap).
+    bool either_hand = true;      // grab_either_hand: the off hand (left, or right when left-handed) picks up and pulls too
+    bool two_hand = true;         // grab_two_hand: the other hand gripping the held object holds it with both hands
+    float two_reach_cm = 12;      // grab_two_reach_cm: palm to the held object's bounds for the second hand to join
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp
 };
@@ -272,6 +279,8 @@ class Machine {
 public:
     Settings s;
     St state() const { return st_; }
+    // GrabGlue moved the machine to the other hand on that hand's grip press: its grip was up until now.
+    void new_hand() { grip_was_ = false; }
     bool far_target() const { return far_; }   // the current target came from the look ray (pull) rather than the palm
     bool e_is_down() const { return e_down_; }
 
@@ -417,5 +426,28 @@ private:
     double t0_ = 0, tap_t_ = 0, drop_t_ = -1e9;
     bool grip_was_ = false, e_down_ = false, e_sent_ = false, far_ = false, after_drop_ = false;
 };
+
+// ---- two hands on one object ----
+// Frame spanned by the two palms: X from the first palm to the second, Y the hands' mean finger direction made
+// square to X (both hands' fingers point roughly the same way on a carried box, while their palms face each
+// other, so the palm normals would cancel), Z = X x Y. Falls back to world up when the fingers run along X.
+inline M two_frame(V a, V b, V fa, V fb) {
+    const V X = norm(sub(b, a));
+    V f = add(fa, fb);
+    V Y = sub(f, mul(X, dot(f, X)));
+    if (len(Y) < 0.2f) { const V up{0, 0, 1}; Y = cross(up, X); if (len(Y) < 1e-3f) Y = {0, 1, 0}; }
+    Y = norm(Y);
+    return {X, Y, cross(X, Y)};
+}
+// Captured when the second hand joins: the object's rotation and centre of mass in the two-hand frame.
+struct TwoHold { M rel; V off; };
+inline TwoHold two_capture(const M& frame, V mid, const M& obj, V com_world) {
+    return {mtm(frame, obj), mtv(frame, sub(com_world, mid))};
+}
+// Each tick: the object's rotation and where its centre of mass goes.
+inline void two_apply(const TwoHold& h, const M& frame, V mid, M& obj, V& com_world) {
+    obj = mm(frame, h.rel);
+    com_world = add(mid, mv(frame, h.off));
+}
 
 }  // namespace grab

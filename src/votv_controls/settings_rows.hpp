@@ -336,7 +336,7 @@ inline void build_rows(Menu& m) {
     link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Shoulder backpack", "grab_stash", "Let go of a held object over either shoulder to put it in your backpack.");
-    link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
+    link("grab", "Both hands", "grab_hands", "Pick up and pull with either hand, hold an object with both hands, swap hands.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
     pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
     { Row& r = num("grab", "Key tap length", "grab_tap_ms", 60, 20, 300, 10, "%.0f ms", "How long the mod holds the game's use key for a pick-up or drop."); r.dev = true; }
@@ -352,6 +352,12 @@ inline void build_rows(Menu& m) {
     num("grab_hold", "Roll", "grab_obj_roll", 0, -180, 180, 5, "%.0f deg", "Rolls a held object around your fingers' direction.");
     num("grab_hold", "Hand pose", "grab_hand_pose", 0, 0, 2, 1, "%.0f", "0 = automatic (fingers close by the object's size, a fist on handles), 1 = always a fist, 2 = the curl below.");
     pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
+    link("grab_hold", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
+
+    page("grab_hands", "Both hands", "grab");
+    tog("grab_hands", "Either hand", "grab_either_hand", 1, "On: both hands pick up and pull objects. Off: only your main hand does; the other grip is just the button layer.");
+    tog("grab_hands", "Hold with both hands", "grab_two_hand", 1, "On: while one hand holds an object, grip it with the other hand too and both hands move and turn it. Let go with the first hand and the other hand keeps it (swap hands).");
+    num("grab_hands", "Second hand reach", "grab_two_reach_cm", 12, 2, 40, 1, "%.0f cm", "How close the second palm must be to the held object for its grip to join. More joins from further away.");
 
     page("grab_stash", "Shoulder backpack", "grab");
     tog("grab_stash", "Shoulder backpack", "stash_on", 1, "On: hold an object, reach over either shoulder (you feel a buzz) and let go: it goes into your backpack. Off: it just drops there.");
@@ -379,7 +385,7 @@ inline void build_rows(Menu& m) {
     tog("grab_catch", "Floating carry", "grab_far_carry", 0, "Off: the game may only carry what your hand holds; anything it picks up from afar (floating in front of you) is dropped at once. On: the flat game's floating carry comes back.");
     num("grab_catch", "Take-over distance", "grab_adopt_cm", 25, 5, 60, 5, "%.0f cm", "If the game picks something up this close to your gripping hand, it goes into your hand instead of being dropped.");
 
-    page("grab_pose", "Grab poses", "grab");
+    page("grab_pose", "Grab poses", "grab_hold");
     pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");
     pct("grab_pose", "Big object curl", "grab_curl_large", 0.3f, "How far the fingers close around a big object (a box). Less opens the hand more.");
     num("grab_pose", "Small size", "grab_size_small", 1.5f, 0.5f, 10, 0.5f, "%.1f cm", "Objects this thick or thinner get the small curl (half-size of the object's middle side).");

@@ -137,6 +137,15 @@ Open the menu: hold left grip + press B. Values autosave.
 | Slowest push | Doors > Door fine tuning > Slowest push | `door_min_speed` |
 | Fastest push | Doors > Door fine tuning > Fastest push | `door_max_speed` |
 | Let go distance | Doors > Door fine tuning > Let go distance | `door_break_cm` |
+| Eat at the mouth | Eating > Eat at the mouth | `eat_on` |
+| Mouth reach | Eating > Mouth reach | `eat_mouth_cm` |
+| Mouth forward | Eating > Mouth forward | `eat_fwd_cm` |
+| Mouth down | Eating > Mouth down | `eat_down_cm` |
+| Wait before bite | Eating > Wait before bite | `eat_hold_ms` |
+| Time between bites | Eating > Time between bites | `eat_bite_ms` |
+| Vibrate | Eating > Vibrate | `eat_haptic` |
+| Vibration strength | Eating > Vibration strength | `eat_haptic_amp` |
+| Log eating | Eating > Log eating | `eat_log` |
 | Text on paper | Notes > Text on paper | `notes_on` |
 | Letter size | Notes > Letter size | `notes_text_cm` |
 | Shrink long pages | Notes > Shrink long pages | `notes_fit` |
@@ -164,6 +173,9 @@ Open the menu: hold left grip + press B. Values autosave.
 | Roll | Hand pickup > Held object > Roll | `grab_obj_roll` |
 | Hand pose | Hand pickup > Held object > Hand pose | `grab_hand_pose` |
 | Finger curl | Hand pickup > Held object > Finger curl | `grab_hand_curl` |
+| Either hand | Hand pickup > Both hands > Either hand | `grab_either_hand` |
+| Hold with both hands | Hand pickup > Both hands > Hold with both hands | `grab_two_hand` |
+| Second hand reach | Hand pickup > Both hands > Second hand reach | `grab_two_reach_cm` |
 | Shoulder backpack | Hand pickup > Shoulder backpack > Shoulder backpack | `stash_on` |
 | Zone size | Hand pickup > Shoulder backpack > Zone size | `stash_r_cm` |
 | Forward / back | Hand pickup > Shoulder backpack > Forward / back | `stash_x` |
@@ -183,12 +195,12 @@ Open the menu: hold left grip + press B. Values autosave.
 | Catch time | Hand pickup > Pull far objects > Catch and carry > Catch time | `pull_catch_ms` |
 | Floating carry | Hand pickup > Pull far objects > Catch and carry > Floating carry | `grab_far_carry` |
 | Take-over distance | Hand pickup > Pull far objects > Catch and carry > Take-over distance | `grab_adopt_cm` |
-| Small object curl | Hand pickup > Grab poses > Small object curl | `grab_curl_small` |
-| Big object curl | Hand pickup > Grab poses > Big object curl | `grab_curl_large` |
-| Small size | Hand pickup > Grab poses > Small size | `grab_size_small` |
-| Big size | Hand pickup > Grab poses > Big size | `grab_size_large` |
-| Hold by grip spot | Hand pickup > Grab poses > Hold by grip spot | `grab_grip` |
-| Handle depth | Hand pickup > Grab poses > Handle depth | `grab_handle_depth` |
+| Small object curl | Hand pickup > Held object > Grab poses > Small object curl | `grab_curl_small` |
+| Big object curl | Hand pickup > Held object > Grab poses > Big object curl | `grab_curl_large` |
+| Small size | Hand pickup > Held object > Grab poses > Small size | `grab_size_small` |
+| Big size | Hand pickup > Held object > Grab poses > Big size | `grab_size_large` |
+| Hold by grip spot | Hand pickup > Held object > Grab poses > Hold by grip spot | `grab_grip` |
+| Handle depth | Hand pickup > Held object > Grab poses > Handle depth | `grab_handle_depth` |
 | Marks | Marks > Marks | `marks.mark_enabled` |
 | Controller chord | Marks > Controller chord | `marks.mark_chord` |
 | Vibrate on mark | Marks > Vibrate on mark | `marks.mark_haptic` |
