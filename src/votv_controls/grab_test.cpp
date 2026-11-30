@@ -1,5 +1,6 @@
 // Offline test for grab.hpp (hand pickup + Alyx pull state machine and math).
 #include "grab.hpp"
+#include "shoulder.hpp"
 #include <cstdio>
 #include <cstdlib>
 
@@ -266,6 +267,56 @@ int main() {
         CHECK(palm_score(P, n, {300, 0, 0}, e, 10, 200, 12) < -0.5f);       // beyond range
         CHECK(palm_score(P, n, {100, 20, 0}, {5, 20, 20}, 10, 200, 12) > -0.5f);   // big object: its size widens the cone
         CHECK(palm_score(P, n, {100, 5, 0}, e, 10, 200, 12) < palm_score(P, n, {100, 15, 0}, e, 10, 200, 12));
+    }
+    // shoulder backpack: released over a shoulder -> stash (no E); stored -> idle, refused -> the game's drop (E tap)
+    {
+        auto hold = [](Run& r, In& in) {
+            in.grip = true; in.at_palm = true;
+            for (int i = 0; i < 20; ++i) { r.tick(in); in.at_palm = false; }
+            in.grabbing = true; r.tick(in);
+            CHECK(r.m.state() == St::Hold);
+        };
+        { Run r; In in; hold(r, in);
+          in.at_shoulder = true; r.tick(in); CHECK(r.m.state() == St::Hold);   // gripping over the shoulder: still held
+          in.grip = false; Out o = r.tick(in);
+          CHECK(o.stash && !o.e_down && r.m.state() == St::Stash);
+          CHECK(!r.m.stash_done(true, r.t).empty()); CHECK(r.m.state() == St::Idle);
+          in.grabbing = false; r.tick(in); CHECK(r.downs == 1 && r.ups == 1 && r.m.state() == St::Idle); }
+        { Run r; In in; hold(r, in);
+          in.at_shoulder = true; in.grip = false; Out o = r.tick(in); CHECK(o.stash);
+          r.m.stash_done(false, r.t); CHECK(r.m.state() == St::Drop);
+          o = r.tick(in); CHECK(o.e_down);
+          for (int i = 0; i < 10; ++i) r.tick(in);
+          CHECK(r.downs == 2 && r.ups == 2 && r.m.state() == St::Idle); }
+        { Run r; r.m.s.stash = false; In in; hold(r, in);   // off: a normal drop
+          in.at_shoulder = true; in.grip = false; Out o = r.tick(in); CHECK(!o.stash && o.e_down && r.m.state() == St::Drop); }
+        { Run r; In in; hold(r, in);   // no answer: falls back to the drop after wait_ms
+          in.at_shoulder = true; in.grip = false; r.tick(in); CHECK(r.m.state() == St::Stash);
+          for (int i = 0; i < 60; ++i) r.tick(in);
+          CHECK(r.downs == 2 && r.ups == 2 && r.m.state() == St::Idle); }
+    }
+    // shoulder zones: head at 170 cm facing +X; right shoulder = +Y, left = -Y, behind and below the eyes
+    {
+        shoulder::Zones z;
+        const V head{0, 0, 170};
+        CHECK(z.update(0.011f, head, 0, 0, 0, {-10, 18, 155}) == 1);
+        CHECK(z.update(0.011f, head, 0, 0, 0, {-10, -18, 155}) == 0);
+        CHECK(z.update(0.011f, head, 0, 0, 0, {30, 18, 130}) == -1);   // hand in front of the chest
+        CHECK(z.update(0.011f, head, 0, 0, 0, {-10, 0, 140}) == -1);   // behind the neck, between the zones
+        // body turned 90 deg (facing +Y): the right shoulder is now at -X
+        shoulder::Zones t;
+        CHECK(t.update(0.011f, head, 0, 90, 90, {18, 10, 155}) == -1);
+        CHECK(t.update(0.011f, head, 0, 90, 90, {-18, -10, 155}) == 1);
+        // looking over the right shoulder (head 40 deg right, inside the 45 deg dead zone): zones stay put
+        shoulder::Zones h;
+        h.update(0.011f, head, 0, 0, 0, {0, 0, 0});
+        CHECK(h.update(0.011f, head, -20, 40, 0, {-10, 18, 155}) == 1);
+        // off: never
+        shoulder::Zones o; o.s.on = false;
+        CHECK(o.update(0.011f, head, 0, 0, 0, {-10, 18, 155}) == -1);
+        // bigger radius reaches further
+        shoulder::Zones b; b.s.r_cm = 30;
+        CHECK(b.update(0.011f, head, 0, 0, 0, {10, 18, 155}) == 1);
     }
     if (fails) { std::printf("grab_test: %d failure(s)\n", fails); return 1; }
     std::printf("grab_test: all passed\n");

@@ -94,6 +94,12 @@ public:
             send_key(it == mapper_.bindings.end() ? std::string("E") : it->second, down, "hand pickup");
         };
         grab_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
+        grab_.head_rot = [this](handmesh::V3& h, float& yaw, float& pitch) {   // shoulder backpack: pitch for the body yaw settle
+            headpose::Pose hp;
+            if (head_.get(hp)) { h = {hp.x, hp.y, hp.z}; yaw = hp.yaw; pitch = hp.pitch; return true; }
+            pitch = 0;
+            return head_pose(h, yaw);
+        };
         doors_.event = [this](const std::string& e) { event(e); };
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
@@ -679,6 +685,7 @@ private:
     vmenu::Menu menu_;
     vpanel::Panel panel_;
     headpose::HeadPose head_;
+    std::string stash_cfg_;   // last logged shoulder backpack settings (logged on change)
     double laser_log_t_{0};
     double menu_save_due_{0};
     bool menu_act_tried_{false};
@@ -917,6 +924,18 @@ private:
             g.catch_ms = std::clamp(num("pull_catch_ms", g.catch_ms), 0.f, 3000.f);
             g.pull_face_deg = std::clamp(num("pull_face_deg", g.pull_face_deg), 10.f, 90.f);
             grab_.log_probe = num("grab_log", 1) != 0;
+            {   // shoulder backpack (shoulder.hpp): grip released over a shoulder = into the game's inventory
+                auto& z = grab_.zones.s;
+                g.stash = z.on = num("stash_on", 1) != 0;
+                z.r_cm = std::clamp(num("stash_r_cm", z.r_cm), 5.f, 40.f);
+                z.x_cm = std::clamp(num("stash_x", z.x_cm), -40.f, 40.f);
+                z.y_cm = std::clamp(num("stash_y", z.y_cm), 0.f, 50.f);
+                z.z_cm = std::clamp(num("stash_z", z.z_cm), -60.f, 20.f);
+                char b[200];
+                snprintf(b, sizeof b, "stash: %s, zones %.0f cm radius at %.0f cm forward, %.0f cm out, %.0f cm up from the eyes",
+                         z.on ? "on" : "off", z.r_cm, z.x_cm, z.y_cm, z.z_cm);
+                if (stash_cfg_ != b) { stash_cfg_ = b; event(b); }
+            }
             g.grip_spot = num("grab_grip", 1) != 0;
             {   // held object adjust (live)
                 const char* ok[3] = {"grab_obj_x", "grab_obj_y", "grab_obj_z"};
