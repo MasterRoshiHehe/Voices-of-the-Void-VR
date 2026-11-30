@@ -80,6 +80,11 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-30 Claude (body-offset thread): player body offset (feature/body-offset), not run in game
+- User: "the player body is way too far behind me". Checked mainPlayer.txt: Mesh (CharacterMesh0, parent pmPivot, child mesh_playerVisible = the OnlyOwnerSee body) gets rel X = VInterpTo(-25 - speed/25, speed 5), clamped 50 cm, every tick (ubergraph F257..F3A0).
+- New scripts\votv_body.lua: adds body_x/y/z cm to Mesh after each engine tick and restores the game's value before the next one (game interpolation untouched); skipped while isRagdoll. Default body_x=25 (cancels the standing pull-back). Menu: VR settings > Player body (body_on, body_x, body_y, body_z). settings_menu_test passes (239 rows).
+- Needs: controls dll rebuild (menu rows); user tunes and sends values to adopt.
+
 ### 2026-11-29 Claude (hand-pickup thread): grip spots, suitcase held by its handle (feature/hand-pickup), not run in game
 
 - Changed: grab.hpp (handle_grip, hold_target, in_list + tests), grab_game.hpp (setup_grip/hold_spot), hand_mesh.hpp

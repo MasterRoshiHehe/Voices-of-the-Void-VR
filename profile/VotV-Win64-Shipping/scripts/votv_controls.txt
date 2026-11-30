@@ -191,3 +191,9 @@ pull_flick_dps=300
 pull_flick_cms=120
 pull_arm_ms=120
 pull_time_s=0.45
+# Player body (votv_body.lua, menu "Player body"): cm added to the game's body position (it puts the body 25 cm
+# behind the camera). body_x + = forward, body_y + = right, body_z + = up; body_on 0 = game position.
+body_on=1
+body_x=25
+body_y=0
+body_z=0

@@ -43,6 +43,7 @@ inline void build_rows(Menu& m) {
     link("main", "Hand poses", "poses", "Finger curl: open hand, buttons, pointing, and the flashlight grip.");
     link("main", "Menu placement", "menu", "Where this menu opens, how big it is, and how you open it.");
     link("main", "Game HUD and pause menu", "hud", "Where the game's flat HUD and pause menu sit in front of you (UEVR UI screen).");
+    link("main", "Player body", "body", "Player body mod: move the body you see when you look down (forward/back, left/right, up/down).");
     link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
@@ -278,6 +279,13 @@ inline void build_rows(Menu& m) {
     pct("marks", "Vibration strength", "marks.mark_haptic_amp", 0.6f, "Strength of the mark buzz.");
     num("marks", "Vibration length", "marks.mark_haptic_ms", 60, 10, 500, 10, "%.0f ms", "Length of the mark buzz.");
     num("marks", "Shortest gap", "marks.mark_min_interval_ms", 1000, 0, 10000, 250, "%.0f ms", "Marks closer together than this are ignored.");
+
+    // ---- player body (votv_body.lua: offset on the game's body mesh, CharacterMesh0 + mesh_playerVisible)
+    page("body", "Player body", "main");
+    tog("body", "Body offset", "body_on", 1, "On: the body you see when you look down is moved by the values below. Off: where the game puts it.");
+    num("body", "Forward / back", "body_x", 25, -60, 80, 1, "%.0f cm", "More moves the body forward (under you), less moves it back. The game itself puts it 25 cm behind the camera.");
+    num("body", "Left / right", "body_y", 0, -40, 40, 1, "%.0f cm", "More moves the body to your right, less to your left.");
+    num("body", "Up / down", "body_z", 0, -40, 40, 1, "%.0f cm", "More moves the body up, less moves it down.");
 
     // ---- turning, moving (mapper + smooth_turn)
     page("turn", "Turning and moving", "main");
