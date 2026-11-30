@@ -84,4 +84,4 @@ desktop.ini
 marks/
 
 # VR hand mesh exported from the game for Blender (Export-Hand-Mesh.bat) and the add-on zip
-hand-mesh/
+hand-mesh/*.whl
