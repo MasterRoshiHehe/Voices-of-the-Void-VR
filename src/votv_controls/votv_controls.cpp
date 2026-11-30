@@ -912,6 +912,9 @@ private:
             g.pull_cone_deg = std::clamp(num("pull_cone_deg", g.pull_cone_deg), 1.f, 45.f);
             g.pull_range_cm = std::clamp(num("pull_range_cm", g.pull_range_cm), 20.f, 1000.f);
             g.pull_hl = num("pull_highlight", 1) != 0;
+            g.hl_scale = std::clamp(num("pull_highlight_size", g.hl_scale), 0.1f, 5.f);
+            g.adopt_cm = std::clamp(num("grab_adopt_cm", g.adopt_cm), 1.f, 100.f);
+            g.catch_ms = std::clamp(num("pull_catch_ms", g.catch_ms), 0.f, 3000.f);
             g.pull_face_deg = std::clamp(num("pull_face_deg", g.pull_face_deg), 10.f, 90.f);
             grab_.log_probe = num("grab_log", 1) != 0;
             g.grip_spot = num("grab_grip", 1) != 0;
@@ -927,6 +930,8 @@ private:
                 auto pos = text.find("grab_handles=");
                 if (pos != std::string::npos) { pos += 13; g.handles = text.substr(pos, text.find('\n', pos) == std::string::npos ? std::string::npos : text.find('\n', pos) - pos); }
             }
+            log("grab (effective): on=%d reach=%.0fcm floating_carry=%d adopt=%.0fcm pull=%d palm=%d cone=%.0f range=%.0f flick=%.0fdeg/s|%.0fcm/s flight=%.2fs catch=%.0fms glow=%d size=%.1f",
+                g.on, g.reach_cm, g.far_carry, g.adopt_cm, g.pull, g.pull_palm, g.pull_cone_deg, g.pull_range_cm, g.flick_dps, g.flick_cms, g.pull_s, g.catch_ms, g.pull_hl, g.hl_scale);
         }
         {   // swing doors pushed by hand (door.hpp Settings)
             auto& d = doors_.s;
