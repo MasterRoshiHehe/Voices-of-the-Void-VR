@@ -201,7 +201,7 @@ inline void build_rows(Menu& m) {
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
     tog("typing", "Moving ends typing", "typing_wake_move", 0, "On: lifting a controller (moving it past the pick-up distance) brings the hands back. Off: only a button, trigger or stick does. Keep off on Quest: it switches to hand tracking when the controllers lie still, which moves them.");
-    link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models).");
+    link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models), plus fine-tuning per keyboard and key group.");
     link("typing", "Position: no keyboard found", "typing_view", "Where the hands go when no keyboard is near (fallback: a spot in front of you).");
     link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");
     link("typing", "Fingers", "typing_fingers", "How the fingers move when you type.");
@@ -210,20 +210,51 @@ inline void build_rows(Menu& m) {
     cm("typing_view", "Forward", "typing_desk_fwd", 72, "How far in front of you the fingertips sit (measured from where the game puts your view). More moves the hands away.").max = 120;
     cm("typing_view", "Down", "typing_desk_down", 55, "How far below your view the fingertips sit. More moves the hands down.").max = 120;
     num("typing_view", "Apart", "typing_desk_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
-    num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
+    num("typing_view", "Key size", "typing_key_cm", 2.4f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
 
     page("typing_kb", "Position: keyboards", "typing");
     tog("typing_kb", "Use measured keys", "typing_measured", 1, "On: key positions come from the game's keyboard models (computer and signal desk). Off: keys are spread over the keyboard's outline.");
     cm("typing_kb", "Towards screen / you", "typing_kb_x", 0, "More moves both hands towards the screen, less towards you.");
-    cm("typing_kb", "Out / in", "typing_kb_y", 0, "More moves the hands apart, less together.");
-    num("typing_kb", "Height over keys", "typing_kb_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    cm("typing_kb", "Out / in", "typing_kb_y", 3.5, "More moves the hands apart, less together.");
+    num("typing_kb", "Height over keys", "typing_kb_height", -0.3f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
     num("typing_kb", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
     tog("typing_kb", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
+    // per keyboard, per key group offsets (user 2026-11-30: arrows "a little off"; "let me configure precise placement
+    // ... for the keyboards"): typing_<kb>_<group>_<x|y|z>, read by votv_typing.lua
+    {
+        struct Kb { const char* id; const char* name; const char* tip; };
+        const Kb kbs[] = {
+            {"pc", "Computer keyboard", "The keyboard on the desk computers (and laptops)."},
+            {"coords", "Signal desk: coordinates keyboard", "The left keyboard on the big signal desk (the one with the small number keypad)."},
+            {"download", "Signal desk: download keyboard", "The right keyboard on the big signal desk."},
+            {"other", "Other keyboards", "Any other keyboard model the game puts on a computer."},
+        };
+        struct Grp { const char* id; const char* name; const char* what; };
+        const Grp grps[] = {{"main", "Main keys", "letters, numbers and space (and the hands at rest)"},
+                            {"arrow", "Arrows", "the arrow keys and the keys above them"},
+                            {"pad", "Number pad", "the number pad"}};
+        struct Ax { const char* id; const char* name; const char* more; };
+        const Ax axes[] = {{"x", "towards screen", "towards the screen, less towards you"},
+                           {"y", "right / left", "to the right, less to the left"},
+                           {"z", "up / down", "up, less down"}};
+        for (const auto& k : kbs) {
+            const std::string pg = std::string("typing_kb_") + k.id;
+            link("typing_kb", k.name, pg.c_str(), (std::string("Fine-tune where the hands go for each group of keys on this keyboard. ") + k.tip).c_str());
+            page(pg.c_str(), k.name, "typing_kb");
+            for (const auto& g : grps)
+                for (const auto& a : axes) {
+                    const std::string key = std::string("typing_") + k.id + "_" + g.id + "_" + a.id;
+                    const std::string label = std::string(g.name) + ": " + a.name;
+                    const std::string tip = std::string("Moves the hand while it types ") + g.what + " on this keyboard. More moves it " + a.more + ".";
+                    num(pg.c_str(), label.c_str(), key.c_str(), 0, -10, 10, 0.2f, "%.1f cm", tip.c_str());
+                }
+        }
+    }
 
     page("typing_rot", "Rotation", "typing");
-    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", 12, "More tips the fingers down towards the keys, less levels the hands.");
-    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", 8, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
-    deg("typing_rot", "Tilt (roll)", "typing_roll", 12, "More raises the thumb side of both hands, less lays the hands flat.");
+    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", -10, "More tips the fingers down towards the keys, less levels the hands.");
+    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", -10, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
+    deg("typing_rot", "Tilt (roll)", "typing_roll", -5, "More raises the thumb side of both hands, less lays the hands flat.");
 
     page("typing_fingers", "Fingers", "typing");
     num("typing_fingers", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);

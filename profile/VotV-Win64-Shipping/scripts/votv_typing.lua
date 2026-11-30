@@ -30,9 +30,15 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-typing] " .. tostring(s)) end) end
 
-local cfg = { typing_on = 1, typing_range = 90, typing_measured = 1, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 1.9, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
-              typing_kb_height = 0.6, typing_kb_x = 0, typing_kb_y = 0, typing_z = 0, typing_pitch = 12, typing_yaw = 8,
-              typing_roll = 12, typing_follow = 1, typing_slide = 14, typing_return_ms = 600, typing_flip = 0 }
+local cfg = { typing_on = 1, typing_range = 90, typing_measured = 1, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 2.4, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
+              typing_kb_height = -0.3, typing_kb_x = 0, typing_kb_y = 3.5, typing_z = 0, typing_pitch = -10, typing_yaw = -10,
+              typing_roll = -5, typing_follow = 1, typing_slide = 14, typing_return_ms = 600, typing_flip = 0 }
+-- Per keyboard, per key group offsets (user 2026-11-30: "let me configure precise placement ... for the keyboards"):
+-- typing_<kb>_<group>_<x|y|z> in cm, x towards the screen, y to the right, z up. kb: pc (computer keyboard newpc),
+-- coords / download (signal desk keyboards), other (any other keyboard model). group: main, arrow (arrows and the
+-- keys above them), pad (number pad). Menu: Typing hands > Position: keyboards > <keyboard>.
+local KB_IDS, GROUPS = { "pc", "coords", "download", "other" }, { "main", "arrow", "pad" }
+for _, k in ipairs(KB_IDS) do for _, g in ipairs(GROUPS) do for _, a in ipairs({ "x", "y", "z" }) do cfg["typing_" .. k .. "_" .. g .. "_" .. a] = 0 end end end
 local function parse_cfg(text)
     for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
         if cfg[k] ~= nil then
@@ -42,8 +48,19 @@ local function parse_cfg(text)
     end
 end
 
-local st = { on = false, want = false, names = {}, home = {}, tip = {}, off = { [0] = { 0, 0 }, [1] = { 0, 0 } },
-             goal = { [0] = { 0, 0 }, [1] = { 0, 0 } }, last_key = { [0] = -1e9, [1] = -1e9 }, clock = 0, fails = 0 }
+local st = { on = false, want = false, names = {}, home = {}, tip = {}, off = { [0] = { 0, 0, 0 }, [1] = { 0, 0, 0 } },
+             press = {}, last_key = { [0] = -1e9, [1] = -1e9 }, clock = 0, fails = 0 }
+
+-- typing.hpp home(): where each finger rests (index on F / J, thumbs on the space bar), key units
+local function finger_home(side, finger)
+    if finger == 0 then return side == 1 and 7.6 or 6.1, 0.5 end
+    return side == 1 and 8.25 + (finger - 1) or 5.25 - (finger - 1), 2.5
+end
+-- key group of a grid key (typing.hpp columns): number pad right of 18.4, arrows / navigation keys 15.25 .. 18.4
+local function key_group(col, row)
+    if col >= 18.4 then return "pad" elseif col >= 15.25 then return "arrow" end
+    return "main"
+end
 
 local function words(s) local w = {}; for x in string.gmatch(s, "%S+") do w[#w + 1] = x end; return w end
 local function on_type(data)
@@ -51,15 +68,16 @@ local function on_type(data)
     if w[1] == "on" and #w >= 7 then
         st.want = true; st.names = { [1] = w[2], [0] = w[3] }
         st.home = { [0] = { tonumber(w[4]), tonumber(w[5]) }, [1] = { tonumber(w[6]), tonumber(w[7]) } }
-        st.off = { [0] = { 0, 0 }, [1] = { 0, 0 } }; st.goal = { [0] = { 0, 0 }, [1] = { 0, 0 } }
+        st.off = { [0] = { 0, 0, 0 }, [1] = { 0, 0, 0 } }; st.press = {}
     elseif w[1] == "track" and #w >= 12 then
         local n = {}; for i = 2, 12 do n[#n + 1] = tonumber(w[i]) end
         st.track = n; st.vmap = nil
     elseif w[1] == "off" then st.want = false
     elseif w[1] == "tip" and #w >= 5 then st.tip[tonumber(w[2])] = { tonumber(w[3]), tonumber(w[4]), tonumber(w[5]) }
     elseif w[1] == "key" and #w >= 5 then
-        local side = tonumber(w[2])
-        st.goal[side] = { tonumber(w[4]) * cfg.typing_follow, tonumber(w[5]) * cfg.typing_follow }
+        local side, finger = tonumber(w[2]), tonumber(w[3])
+        local hc, hr = finger_home(side, finger)
+        st.press[side] = { hc, hr, hc + tonumber(w[4]), hr + tonumber(w[5]) }   -- finger home col/row, key col/row
         st.last_key[side] = st.clock
     end
 end
@@ -110,14 +128,18 @@ end
 --   newpc_pc_keyboard (laptop_C keyboard prop): 106 modelled keys, tops 2.18 cm, 10 deg tilt, front = +Y.
 --   newnewdesk (signal desk analogDScreenTest_C.desk): two keyboards in the coords panel section, 2.4 cm tops, 3.07 cm
 --   pitch, 14 deg tilt, no F row; "download" in front of screen_download, "coords" (plus a keypad) in front of screen_coords.
+--   Their arrow keys sit inside the main block (2026-11-30 re-measure, key-top clusters in layout cm: coords Up 18.32
+--   row 1.5, Left / Down / Right 15.27 / 18.26 / 21.31 row 0.5; download 15.68 / 18.67 / 21.72), about 2.5 keys left
+--   of the full-size grid: arrows = column shift for the arrow keys (was nav = 0, so they landed on the keypad).
 local LAYOUTS = {
     newpc = { C = { 0, 0, 3.527 }, r = { 1, 0, 0 }, d = { 0, 0.985, -0.174 }, n = { 0, 0.174, 0.985 },
               left = -33.8, px = 2.773, v0 = 7.82, pv = 2.79, nav = 1.45, pad = 2.1 },
     desk_download = { C = { -143.66, -73.80, 69.74 }, r = { 0.365, -0.931, -0.009 }, d = { 0.904, 0.357, -0.237 }, n = { 0.224, 0.078, 0.972 },
-                      left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, pad = -1.77 },
+                      left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, arrows = -2.39, pad = -1.77 },
     desk_coords = { C = { -129.90, 47.42, 66.01 }, r = { -0.400, -0.917, 0.006 }, d = { 0.889, -0.389, -0.241 }, n = { 0.223, -0.091, 0.970 },
-                    left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, pad = -1.77 },
+                    left = -25.4, px = 3.07, v0 = 7.3, pv = 3.1, nav = 0, arrows = -2.52, pad = -1.77 },
 }
+local KB_ID = { newpc = "pc", desk_coords = "coords", desk_download = "download" }
 
 -- component-local point / direction -> world
 local function comp_xf(comp)
@@ -129,10 +151,10 @@ local function xf_dir(x, v) local w = { 0, 0, 0 }; for i = 1, 3 do w = add(w, mu
 
 local function layout_frame(rec)
     local L, x = LAYOUTS[rec.layout], comp_xf(rec.comp)
-    local f = { def = true, right = xf_dir(x, L.r), back = mul(xf_dir(x, L.d), -1), up = xf_dir(x, L.n) }
+    local f = { def = true, id = KB_ID[rec.layout] or "other", right = xf_dir(x, L.r), back = mul(xf_dir(x, L.d), -1), up = xf_dir(x, L.n) }
     f.key = function(col, row)
         local c = col
-        if c >= 18.4 then c = c + L.pad elseif c >= 15.25 then c = c + L.nav end
+        if c >= 18.4 then c = c + L.pad elseif c >= 15.25 then c = c + ((row < 2 and L.arrows) or L.nav) end
         local xr, v = L.left + c * L.px, L.v0 - (row - 0.5) * L.pv
         return xf_point(x, add(add(L.C, mul(L.r, xr)), mul(L.d, v)))
     end
@@ -197,7 +219,7 @@ local function keyboard_frame(comp, cam)
     if cfg.typing_flip ~= 0 then back = mul(back, -1) end
     local right = cross(up, back)
     if dot(right, long) < 0 then long = mul(long, -1) end
-    return { top = top, right = long, back = back, up = up, W = L * (1 - 2 * cfg.typing_margin), D = D * (1 - 2 * cfg.typing_margin), L = L, Dfull = D, H = (mx[3] - mn[3]) * sc[3] }
+    return { id = "other", top = top, right = long, back = back, up = up, W = L * (1 - 2 * cfg.typing_margin), D = D * (1 - 2 * cfg.typing_margin), L = L, Dfull = D, H = (mx[3] - mn[3]) * sc[3] }
 end
 
 local function key_point(kb, col, row)
@@ -248,6 +270,30 @@ local function view_frame()
     return { view = true, back = back, right = right, up = up, home = home }
 end
 
+-- a key's point on this keyboard (grid col/row, typing.hpp); only differences between keys are used for the view fallback
+local function key_at(kb, col, row)
+    if kb.def then return kb.key(col, row) end
+    if kb.view then return add(add(kb.home[1], mul(kb.right, (col - 8.25) * cfg.typing_key_cm)), mul(kb.back, (row - 2.5) * cfg.typing_key_cm)) end
+    return key_point(kb, col, row)
+end
+
+-- Where a hand slides to, in cm along the keyboard (right, back, up) from its home: the pressing finger's key minus
+-- that finger's home key, both measured on this keyboard (so the arrow / number pad shifts of the measured layouts
+-- count; was grid units, scaled before the shifts), times typing_follow, plus this keyboard's key group offset.
+local function slide_goal(side, kb)
+    local p, grp, d = st.press[side], "main", { 0, 0, 0 }
+    if p ~= nil then
+        d = mul(sub(key_at(kb, p[3], p[4]), key_at(kb, p[1], p[2])), cfg.typing_follow)
+        grp = key_group(p[3], p[4])
+    end
+    local g = { dot(d, kb.right), dot(d, kb.back), dot(d, kb.up) }
+    if kb.id ~= nil then
+        local pre = "typing_" .. kb.id .. "_" .. grp .. "_"
+        g[1] = g[1] + (cfg[pre .. "y"] or 0); g[2] = g[2] + (cfg[pre .. "x"] or 0); g[3] = g[3] + (cfg[pre .. "z"] or 0)
+    end
+    return g
+end
+
 local function place(side, kb, hit)
     local h = st.hands[side]
     if h == nil then return end
@@ -263,19 +309,14 @@ local function place(side, kb, hit)
     local o = st.off[side]
     local hm = st.home[side]
     local target
-    if kb.view then
-        target = add(add(kb.home[side], mul(kb.right, o[1] * cfg.typing_key_cm)), mul(kb.back, o[2] * cfg.typing_key_cm))
-    elseif kb.def then
-        target = kb.key(hm[1] + o[1], hm[2] + o[2])
-        target = add(target, mul(kb.up, cfg.typing_kb_height + cfg.typing_z))
-        target = add(target, mul(kb.back, cfg.typing_kb_x))
-        target = add(target, mul(kb.right, m * cfg.typing_kb_y))
+    if kb.view then target = kb.home[side]
     else   -- typing_kb_x/y/z/height belong to the keyboard page only (run 19:23: typing_kb_x=28 set at the desk)
-        target = key_point(kb, hm[1] + o[1], hm[2] + o[2])
+        target = key_at(kb, hm[1], hm[2])
         target = add(target, mul(kb.up, cfg.typing_kb_height + cfg.typing_z))
         target = add(target, mul(kb.back, cfg.typing_kb_x))
         target = add(target, mul(kb.right, m * cfg.typing_kb_y))
     end
+    target = add(add(add(target, mul(kb.right, o[1])), mul(kb.back, o[2])), mul(kb.up, o[3]))
     -- hand location so the index fingertip lands on the target
     local sc = V(h.mesh:K2_GetComponentScale())
     local tip = st.tip[side] or { 17, 0, 0 }
@@ -313,7 +354,7 @@ local function start(pawn)
     if kb.layout then
         local ok, f = pcall(layout_frame, kb)
         if not ok then log("keyboard frame failed: " .. tostring(f)); st.hands = {}; return false end
-        log("typing on: " .. why .. " (key positions measured from the game mesh)")
+        log("typing on: " .. why .. " (key positions measured from the game mesh; menu page " .. (KB_ID[kb.layout] or "other") .. ")")
         return true
     end
     local ok, f = pcall(keyboard_frame, kb.comp, view)
@@ -357,9 +398,9 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         local hit = struct("ScriptStruct /Script/Engine.HitResult")
         local k = math.min(1, delta * cfg.typing_slide)
         for side = 0, 1 do
-            if st.clock - st.last_key[side] > cfg.typing_return_ms then st.goal[side] = { 0, 0 } end
-            local o, g = st.off[side], st.goal[side]
-            o[1] = o[1] + (g[1] - o[1]) * k; o[2] = o[2] + (g[2] - o[2]) * k
+            if st.clock - st.last_key[side] > cfg.typing_return_ms then st.press[side] = nil end
+            local o, g = st.off[side], slide_goal(side, kb)
+            for i = 1, 3 do o[i] = o[i] + (g[i] - o[i]) * k end
             place(side, kb, hit)
         end
     end)
