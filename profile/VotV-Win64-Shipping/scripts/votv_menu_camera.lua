@@ -390,7 +390,8 @@ local function find_host(in_menu_world, now_s)
     local ucls = try(function() return api:find_uobject("Class /Script/UMG.UserWidget") end, nil)
     if ucls == nil then return nil end
     for _, w in ipairs(try(function() return UEVR_UObjectHook.get_objects_by_class(ucls, false) end, {}) or {}) do
-        if name_of(w):find("ui_FreeLayoutInventory_C", 1, true) then
+        -- live instance only: the class name must lead ("<Class> <path>"); templates under /Game/ (e.g. uicomp_FLI_item_C ...ui_FreeLayoutInventory_C.WidgetTree.itemDragVisual, run 2026-11-30_20-50-10) don't count
+        if name_of(w):find("^ui_FreeLayoutInventory_C /Engine/Transient%.") then
             host_cache = w
             log("perf: umg dot host cached (" .. name_of(w) .. "); no more widget walks in gameplay while it exists")
             break
