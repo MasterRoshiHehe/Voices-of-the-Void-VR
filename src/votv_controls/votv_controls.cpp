@@ -864,6 +864,10 @@ private:
             g.flick_cms = num("pull_flick_cms", g.flick_cms);
             g.arm_ms = num("pull_arm_ms", g.arm_ms);
             g.pull_s = std::clamp(num("pull_time_s", g.pull_s), 0.05f, 3.f);
+            g.pull_palm = num("pull_palm", 1) != 0;
+            g.pull_cone_deg = std::clamp(num("pull_cone_deg", g.pull_cone_deg), 1.f, 45.f);
+            g.pull_range_cm = std::clamp(num("pull_range_cm", g.pull_range_cm), 20.f, 1000.f);
+            g.pull_hl = num("pull_highlight", 1) != 0;
             grab_.log_probe = num("grab_log", 1) != 0;
             g.grip_spot = num("grab_grip", 1) != 0;
             {   // held object adjust (live)

@@ -6,6 +6,7 @@ hand_tick_apply=0
 hand_pre_apply=0
 hand_gpcm_hook=1
 hand_marker_box=1
+debug_squares=0
 hand_hide_flat_marker=1
 hand_arms=0
 hand_log_s=2
@@ -191,6 +192,10 @@ pull_flick_dps=300
 pull_flick_cms=120
 pull_arm_ms=120
 pull_time_s=0.45
+pull_palm=1
+pull_cone_deg=12
+pull_range_cm=200
+pull_highlight=1
 # Player body (votv_body.lua, menu "Player body"): cm added to the game's body position (it puts the body 25 cm
 # behind the camera). body_x + = forward, body_y + = right, body_z + = up; body_on 0 = game position.
 body_on=1

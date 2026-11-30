@@ -17,13 +17,13 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0 }
 local active = false
 
 local function parse_cfg(text)
-    for k, v in string.gmatch(text, "(hand_[%w_]+)%s*=%s*(%-?[%d%.]+)") do
+    for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
         local n = tonumber(v)
-        if n ~= nil and cfg[k] ~= n then cfg[k] = n; log("setting " .. k .. "=" .. v) end
+        if (k:sub(1, 5) == "hand_" or k == "debug_squares") and n ~= nil and cfg[k] ~= n then cfg[k] = n; log("setting " .. k .. "=" .. v) end
     end
 end
 
@@ -32,6 +32,10 @@ end
 -- towards t, "hand tx ty tz" = from the hand towards t, "off" = back to the hand ray. Sent every tick while
 -- wanted; a lock not refreshed for 0.25 s is dropped (plugin gone, level change).
 local aim_lock, aim_age = nil, 0
+-- Pull highlight (votv_controls.dll, grab_game.hpp): "votv_hl" "1" while the palm aims at a pullable prop (the look
+-- ray is locked on it), "0" otherwise. While on, the game's own HUD bracket (ui_UI_C.canvas_lookatBounds, sized by
+-- calcSize around lookAtActor) is shown instead of hidden. set_hl is defined with the marker code below.
+local set_hl
 local function parse_aim(d)
     if d == "off" then aim_lock = nil; return end
     local n = {}
@@ -46,7 +50,8 @@ pcall(function()
     uevr.sdk.callbacks.on_lua_event(function(name, data)
         if name == "votv_cfg" then parse_cfg(tostring(data)); active = true
         elseif name == "votv_ctl" then active = true
-        elseif name == "votv_aim" then pcall(parse_aim, tostring(data)) end
+        elseif name == "votv_aim" then pcall(parse_aim, tostring(data))
+        elseif name == "votv_hl" then pcall(set_hl, tostring(data) == "1") end
     end)
 end)
 
@@ -167,12 +172,27 @@ end
 -- hand-picked target. Instead: hide those two widgets and show the pawn's own lookatBox, a box component the game
 -- moves to the look-ray hit point every tick (docs/GAME-INTERNALS.md section 2), as a wire box in the world.
 -- Re-applied every second because the game re-shows its widgets. Switches: hand_marker_box, hand_hide_flat_marker.
+-- user 2026-11-30: the box is a debug visual: shown only with debug_squares=1 (menu Developer > Debug squares).
 local marker_t, ui_cls = 0, nil
+local hl = false
+local function get_ui()
+    ui_cls = ui_cls or find("WidgetBlueprintGeneratedClass /Game/umg/interfaces/ui_UI.ui_UI_C")
+    if ui_cls == nil then return nil end
+    return UEVR_UObjectHook.get_first_object_by_class(ui_cls, false)
+end
+set_hl = function(on)
+    if on == hl then return end
+    hl = on
+    if cfg.hand_hide_flat_marker == 0 then return end
+    local ui = get_ui()
+    if ui == nil then return end
+    pcall(function() ui.canvas_lookatBounds:SetVisibility(on and 3 or 2) end)   -- HitTestInvisible (shown) / Hidden
+end
 local function update_marker(pawn, delta)
     marker_t = marker_t + delta
     if marker_t < 1 then return end
     marker_t = 0
-    pcall(function() pawn.lookatBox:SetHiddenInGame(cfg.hand_marker_box == 0, false) end)
+    pcall(function() pawn.lookatBox:SetHiddenInGame(cfg.hand_marker_box == 0 or cfg.debug_squares == 0, false) end)
     -- user 2026-11-29 16:58: the 10 cm box (game default extent 5) is too big; keep it a small point-like marker
     -- (half-size hand_marker_cm; 0 = leave the game's size). Visual only: the box has no collision.
     if cfg.hand_marker_cm > 0 then
@@ -182,11 +202,9 @@ local function update_marker(pawn, delta)
         end)
     end
     if cfg.hand_hide_flat_marker ~= 0 then
-        ui_cls = ui_cls or find("WidgetBlueprintGeneratedClass /Game/umg/interfaces/ui_UI.ui_UI_C")
-        if ui_cls == nil then return end
-        local ui = UEVR_UObjectHook.get_first_object_by_class(ui_cls, false)
+        local ui = get_ui()
         if ui == nil then return end
-        pcall(function() ui.canvas_lookatBounds:SetVisibility(2) end)   -- ESlateVisibility::Hidden
+        pcall(function() ui.canvas_lookatBounds:SetVisibility(hl and 3 or 2) end)   -- ESlateVisibility::Hidden unless a pull target
         pcall(function() ui.switcher_crosshair:SetVisibility(2) end)
     end
 end
