@@ -48,6 +48,7 @@ inline void build_rows(Menu& m) {
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
+    link("main", "Notes", "notes", "World notes mod: a note's text printed on the paper you hold, no reading menu needed.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
     link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
@@ -286,6 +287,20 @@ inline void build_rows(Menu& m) {
     num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
     num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
     num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+
+    // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper
+    page("notes", "Notes", "main");
+    tog("notes", "Text on paper", "notes_on", 1, "On: when you hold a note, paper, clipboard or notebook, its page is printed on the paper. Off: paper looks as in the flat game.");
+    num("notes", "Letter size", "notes_text_cm", 0.6f, 0.2f, 3, 0.05f, "%.2f cm", "Height of the letters on the paper. More: bigger, easier to read, fewer words fit.");
+    tog("notes", "Shrink long pages", "notes_fit", 1, "On: a page too long for the paper gets smaller letters until it fits. Off: the rest is cut off.");
+    num("notes", "Smallest letters", "notes_min_cm", 0.3f, 0.1f, 3, 0.05f, "%.2f cm", "Shrinking long pages stops at this letter size.");
+    pct("notes", "Side margins", "notes_margin", 0.08f, "Empty space left and right of the text. More: narrower text block.");
+    pct("notes", "Top margin", "notes_top", 0.10f, "Empty space above the text (room for a clipboard's clip). More: text starts lower.");
+    choice("notes", "Turn text", "notes_turn", 0, {"0 deg", "90 deg", "180 deg", "270 deg"}, "Turns the text on the paper if it reads sideways or upside down.");
+    tog("notes", "Mirror text", "notes_mirror", 0, "On: swaps left and right. Use it if the text reads mirrored.");
+    tog("notes", "Other side", "notes_flip", 0, "On: prints on the other face of the paper. Use it if the text is on the back.");
+    pct("notes", "Ink darkness", "notes_ink", 0.08f, "Brightness of the ink. Less: blacker. More: greyer.");
+    { Row& r = tog("notes", "Log notes", "notes_log", 1, "Writes which note you hold and how its page was drawn to the log (for bug reports)."); r.dev = true; }
 
     // ---- hand pickup + pull mod (grab.hpp / grab_game.hpp, votv_hand_aim.lua look-ray lock)
     page("grab", "Hand pickup", "main");
