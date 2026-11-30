@@ -17,7 +17,7 @@
 
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1 }
 local active = false
 
 local function parse_cfg(text)
@@ -229,7 +229,53 @@ local function update_marker(pawn, delta)
     end
 end
 
+-- Use lock (multi-action objects, 2026-11-30). Objects with several actions (ATV: Sit / Upgrades; crates, laptops,
+-- lamps: Use next to Grab) open the game's own action list when E is held for holdDelay (0.2-0.25 s), and releasing
+-- E runs the highlighted entry (mainPlayer_C timeUseTimer -> buildActionList, release -> useSelectedAction). The list
+-- is built from lookAtActor at that moment. In VR the hand ray drifts off the object while the grip is squeezed
+-- (run 2026-11-30_19-35-25, 19:48:58: lookAtActor ATV -> none 0.21 s after E down, so no "Sit"). While the game's
+-- E is held and nothing is carried, keep the look ray on the spot it hit at the press: from the hand's position at
+-- the press to pawn.lookatBox (the game moves it to the look hit point every tick). The plugin's own pickup lock
+-- (votv_aim) wins. Released E, a carried object or an open computer screen ends it. Setting hand_use_lock.
+local use_lock, use_was = nil, false
+local function update_use_lock(pawn)
+    local held = false
+    pcall(function() held = pawn.input_use == true end)
+    if held == use_was then return end
+    use_was = held
+    if not held then
+        if use_lock ~= nil then log(string.format("use lock off: E released after %.2f s", use_lock.age)) end
+        use_lock = nil
+        return
+    end
+    if cfg.hand_use_lock == 0 or aim_lock ~= nil or state.hand == nil then return end
+    local la, carried, screen = nil, nil, nil
+    pcall(function() la = pawn.lookAtActor end)
+    pcall(function() carried = pawn.grabbing_actor end)
+    pcall(function() screen = pawn.activeInterface end)
+    if la == nil or not alive(la) then return end
+    if carried ~= nil and alive(carried) then return end    -- this press drops what is carried
+    if screen ~= nil and alive(screen) then return end
+    local ok, s, t = pcall(function()
+        local h = state.hand:K2_GetComponentLocation()
+        local b = pawn.lookatBox:K2_GetComponentLocation()
+        return { h.X, h.Y, h.Z }, { b.X, b.Y, b.Z }
+    end)
+    if not ok or s == nil or t == nil then return end
+    use_lock = { s = s, t = t, age = 0 }
+    log(string.format("use lock on: E pressed on %s, look ray held on the spot it hit (%.0f cm from the hand) so the game's action list stays on it",
+        la:get_fname():to_string(), dist({ X = s[1], Y = s[2], Z = s[3] }, { X = t[1], Y = t[2], Z = t[3] })))
+end
+
 uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+    if use_lock ~= nil then
+        use_lock.age = use_lock.age + delta
+        if use_lock.age > 10 then log("use lock off: still held after 10 s (pawn changed?), giving the ray back to the hand"); use_lock = nil end
+    end
+    if use_lock ~= nil then
+        if aim_lock == nil then aim_lock = { s = use_lock.s, t = use_lock.t, use = true } end
+        if aim_lock.use then aim_age = 0 end
+    end
     if aim_lock ~= nil then
         aim_age = aim_age + delta
         if aim_age > 0.25 then aim_lock = nil end
@@ -242,6 +288,8 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if not pn:find("mainPlayer") then return end
         if pawn ~= state.pawn or state.hand == nil or not UEVR_UObjectHook.exists(state.hand) then setup(pawn) end
         if state.hand == nil then return end
+        pcall(update_use_lock, pawn)
+        if use_lock == nil and aim_lock ~= nil and aim_lock.use then aim_lock = nil end
         pcall(update_marker, pawn, delta)
         if cfg.hand_arms ~= 0 and not state.arms_done then attach_arms(pawn) end
         local pc = api:get_player_controller(0)
