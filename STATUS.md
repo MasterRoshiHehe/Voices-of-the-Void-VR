@@ -80,6 +80,24 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-30 Claude (shoulder-backpack thread): let go of a held object over a shoulder = into the backpack (not run in game)
+
+- User 2026-11-30: "if I put an object over either my shoulder, I will put them in my backpack".
+- Dumps checked: `main/mainPlayer.txt` (Drop key release, ubergraph 2AB6..2C51 -> 321D: with a carried prop the game's
+  collect = `int_player.playerTryToCollect(player)` on the prop, else `addObjectToInventory(grabbing_actor)`, refused =
+  hint "Cannot collect"; `addObjectToInventory` 10039), `umg/test/inventoryComponent.txt` (`addItemAsObject`: refuses
+  attached/child/`canBeCollectedOrPickedUp` ignore, `addItemAdvanced` volume check, destroys the actor on success, so
+  the game's grab ends by itself exactly as with the key).
+- Code: `shoulder.hpp` (zones in the groundwork body frame, body.hpp, origin at the head), grab.hpp `St::Stash`
+  (Hold + grip released in a zone -> stash; refused -> the normal E-tap drop), grab_game.hpp `shoulder_zone()` (zone
+  only while holding; buzz on entering) and `stash()` (the game's two calls above). Branch built on feature/groundwork.
+- Settings: `stash_on`, `stash_r_cm` 18, `stash_x` -10, `stash_y` 18, `stash_z` -15; menu: hold B > Hand pickup >
+  Shoulder backpack. "Size offset" moved from Hand pickup to Hand pickup > Held object (page row limit).
+- Log lines: `stash: on, zones ...` (effective settings), `stash: hand over the right shoulder ...`,
+  `stash: <prop> let go over the right shoulder (...): put in the backpack (addObjectToInventory)` / `refused ... dropped`.
+- Tests: grab_test, groundwork_test, settings_menu_test pass (g++ host build); grab_game.hpp syntax-checked against
+  UEVR 1.05 headers. Not built with MSVC, not run in game.
+
 ### 2026-11-30 Claude (groundwork thread): dormant groundwork, nothing wired in (feature/groundwork), not run in game
 - New, not included by votv_controls.cpp (build unchanged): `src/votv_controls/body.hpp` (body yaw from head, optional hands blend, height calibration, hip frame, holster zone pick with hysteresis; head-only mode = votv_hands.lua place_holster), `radial.hpp` (hold-E radial: direction -> option, for mainPlayer.setActionIndex), `gestures.hpp` (swing, dig, scrub, near-head). `groundwork_test` PASS (0 failures; mutation run caught 4), added to CMakeLists and build-controls.ps1. Other host tests still PASS.
 - `scripts/build-game-tables.py` (+ `--self-test` PASS) -> `dumps/derived/game_tables.json` (local, gitignored): 2651 props (class, category, mass/volume multipliers, heavy, canHold), 76 tools, 32 equipment slot rows, 44 equipment classes. Local bpdump got a `tables` mode. Rules in `docs/GAME-DATA-TABLES.md`: hotbar has 9 slots (hotbar_1..9), capacity is an item count 2 + jacket 8 + pants 6, overflow drops from the last slot.

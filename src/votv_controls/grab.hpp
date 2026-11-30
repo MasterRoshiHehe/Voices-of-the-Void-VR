@@ -211,16 +211,17 @@ struct Settings {
     float pull_range_cm = 200;    // pull_range_cm: farthest pull (the game's own look reach is 200 cm, armLength)
     float pull_face_deg = 60;     // pull_face_deg: palm must face away from the eyes within this angle to aim
     bool pull_hl = true;          // pull_highlight: show the game's HUD bracket on the pull candidate
+    bool stash = true;            // stash_on: grip released with the hand over a shoulder = into the backpack (shoulder.hpp)
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp
 };
 
-enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Drop, Masked };
+enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Drop, Masked, Stash };
 inline const char* name(St s) {
     switch (s) {
         case St::Idle: return "idle"; case St::Pass: return "pass"; case St::Tap: return "tap"; case St::Wait: return "wait";
         case St::Hold: return "hold"; case St::Armed: return "armed"; case St::Pull: return "pull"; case St::Drop: return "drop";
-        case St::Masked: return "masked";
+        case St::Masked: return "masked"; case St::Stash: return "stash";
     }
     return "?";
 }
@@ -239,6 +240,7 @@ struct In {
     bool grabbing = false;   // mainPlayer_C.grabbing_component valid
     float turn_dps = 0;      // hand rotation speed
     float close_cms = 0;     // hand speed towards the head (+ = towards)
+    bool at_shoulder = false; // the use hand is in a shoulder zone (shoulder.hpp)
 };
 
 enum class Pose { None, Open, Grab };
@@ -252,6 +254,8 @@ struct Out {
     float pull = -1;          // 0..1 during the pull flight (eased), else -1
     Pose pose = Pose::None;
     float haptic = 0;         // amplitude, 0 = none
+    bool stash = false;       // grip released over a shoulder: GrabGlue puts the held prop in the backpack now and
+                              // reports back with stash_done()
     std::string event;        // log line, empty = none
 };
 
@@ -311,8 +315,14 @@ public:
             break;
         case St::Hold:
             if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
+            if (!in.grip && s.stash && in.at_shoulder) { go(St::Stash, "grip released over a shoulder"); o.stash = true; break; }
             if (!in.grip) { go(St::Drop, "grip released"); tap_tick(); break; }
             o.hold = true;
+            break;
+        case St::Stash:
+            // GrabGlue answers with stash_done() in the same tick; this only runs if it never did
+            if (!in.grabbing) { go(in.grip ? St::Masked : St::Idle, "the game let go"); break; }
+            if (in.t - t0_ > s.wait_ms) { go(St::Drop, "no answer from the backpack"); tap_tick(); }
             break;
         case St::Armed:
             o.aim = true;
@@ -346,6 +356,14 @@ public:
         if (st_ == St::Hold) o.pose = Pose::Grab;
         else if (st_ == St::Pull) o.pose = Pose::Open;
         return o;
+    }
+
+    // The backpack's answer to Out::stash: stored (the game destroys the prop) -> idle; refused -> the game's drop.
+    std::string stash_done(bool ok, double t) {
+        if (st_ != St::Stash) return "";
+        const std::string e = std::string("grab: stash -> ") + (ok ? "idle (in the backpack)" : "drop (the backpack refused it)");
+        st_ = ok ? St::Idle : St::Drop; t0_ = t; e_sent_ = false;
+        return e;
     }
 
     // Finger curl for a held prop of this size (middle half extent, cm): small = closed fist, large = open.

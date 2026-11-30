@@ -17,6 +17,7 @@
 #include "grab.hpp"
 #include "hand_mesh.hpp"
 #include "mapper.hpp"
+#include "shoulder.hpp"
 #include "uevr/API.hpp"
 
 namespace grabgame {
@@ -61,6 +62,8 @@ public:
     std::function<void(const std::string&)> event;
     std::function<void(bool down)> use_key;          // the game's "use" key (E), down / up
     std::function<bool(V3&)> head;                    // head position (world cm)
+    std::function<bool(V3&, float&, float&)> head_rot; // head position, yaw, pitch (world cm, degrees)
+    shoulder::Zones zones;                            // shoulder backpack zones (stash_* settings)
     bool log_probe = true;                            // grab_log: one line per grip press (what was found)
 
     // p: the pad as the mapper will see it (holster / keypad masks already applied). raw: the physical buttons.
@@ -89,6 +92,7 @@ public:
         const bool have_head = have_hand && head && head(hd);
         if (!have_hand) in.blocked = true;
         motion(t, have_hand && have_head, palm, fx, fy, fz, hd, in);
+        in.at_shoulder = shoulder_zone(pawn, t, have_hand, palm, use_side);
 
         // palm aim (pull candidate) while idle and not already gripping
         const bool can_scan = m.s.pull && m.s.pull_palm && m.state() == grab::St::Idle && !grip_was_ && !in.blocked && !in.abort && !in.grabbing && have_hand;
@@ -103,6 +107,12 @@ public:
 
         const grab::Out o = m.step(in);
         if (!o.event.empty() && event) event(o.event);
+        if (o.stash) {
+            const bool ok = stash(pawn, palm);
+            const std::string e = m.stash_done(ok, t);
+            if (!e.empty() && event) event(e);
+            if (ok && m.s.haptic) buzz(use_side, m.s.haptic_amp);
+        }
         if (o.mask) p.buttons &= ~use_bit;
         if (o.e_down && use_key) use_key(true);
         if (o.e_up && use_key) use_key(false);
@@ -152,6 +162,8 @@ public:
 
 private:
     API::UObject* pawn_ = nullptr;
+    int zone_ = -1;                    // shoulder zone the hand is in (shoulder::Zones), -1 none
+    double zone_t_ = 0;
     API::UObject* target_actor_ = nullptr;
     API::UObject* target_comp_ = nullptr;
     API::UObject* cand_a_ = nullptr;   // palm-aim pull candidate (actor, component)
@@ -396,6 +408,62 @@ private:
         if ((on ? 1 : 0) == hl_ && t - hl_t_ < 1000) return;
         hl_ = on ? 1 : 0; hl_t_ = t;
         API::get()->dispatch_lua_event("votv_hl", on ? "1" : "0");
+    }
+
+    // Shoulder zone of the use hand, only while a prop is held (the zones only matter then). Logs zone changes and
+    // buzzes once on entering, so the player feels where the backpack is.
+    bool shoulder_zone(API::UObject* pawn, double t, bool have_hand, V3 palm, int side) {
+        const bool holding = m.state() == grab::St::Hold;
+        V3 h; float yaw = 0, pitch = 0;
+        if (pawn == nullptr || !have_hand || !holding || !m.s.stash || !head_rot || !head_rot(h, yaw, pitch)) {
+            if (zone_ >= 0 && event) event("stash: hand left the shoulder zone (not holding / no head)");
+            zone_ = -1; zones.reset(); zone_t_ = t;
+            return false;
+        }
+        grab::Rot pr{};
+        Call c(pawn, L"K2_GetActorRotation");
+        if (!c.run() || !c.get(L"ReturnValue", pr)) pr.yaw = yaw;
+        const float dt = (float)std::clamp((t - zone_t_) / 1000.0, 0.0, 0.1);
+        zone_t_ = t;
+        const int z = zones.update(dt, gv(h), pitch, yaw, pr.yaw, gv(palm));
+        if (z != zone_) {
+            char b[160];
+            if (z >= 0) snprintf(b, sizeof b, "stash: hand over the %s (%.0f cm from its centre, radius %.0f cm): letting go puts it in the backpack",
+                                 zones.name(z), zones.dist(z, gv(palm)), zones.s.r_cm);
+            else snprintf(b, sizeof b, "stash: hand left the %s", zones.name(zone_));
+            if (event) event(b);
+            if (z >= 0 && m.s.haptic) buzz(side, m.s.haptic_amp * 0.5f);
+            zone_ = z;
+        }
+        return z >= 0;
+    }
+    // The game's own "collect what I'm carrying" (mainPlayer_C ubergraph 2B9A..2C51 -> 321D, the Drop key's collect
+    // branch): the prop may take itself (int_player.playerTryToCollect(player) -> collected), else
+    // mainPlayer_C.addObjectToInventory(grabbing_actor) -> inventoryComponent_player.addItemAsObject, which destroys
+    // the actor on success (so the game's grab ends by itself, as with the key). Refused = the game's "Cannot collect".
+    bool stash(API::UObject* pawn, V3 palm) {
+        API::UObject* actor = pawn ? obj_prop(pawn, L"grabbing_actor") : nullptr;
+        const std::string nm = name_of(actor), where = zones.name(zone_);
+        if (!alive(actor)) { if (event) event("stash: nothing carried any more"); return false; }
+        bool collected = false;
+        {
+            Call c(actor, L"playerTryToCollect");   // only on classes that implement it (the interface cast in the game)
+            if (c.ok() && c.set(L"player", pawn) && c.run()) c.get(L"collected", collected);
+        }
+        bool ok = collected;
+        if (!ok) {
+            Call a(pawn, L"addObjectToInventory");
+            if (!a.ok() || !a.set(L"object", actor) || !a.run() || !a.get(L"success", ok)) {
+                if (event) event("stash: mainPlayer_C.addObjectToInventory not found; dropped instead");
+                return false;
+            }
+        }
+        char b[200];
+        snprintf(b, sizeof b, "stash: %s let go over the %s (%.0f cm from its centre): %s", nm.c_str(), where.c_str(), zones.dist(zone_, gv(palm)),
+                 collected ? "the object took itself (playerTryToCollect)" : ok ? "put in the backpack (addObjectToInventory)" : "the backpack refused it (full or not collectable), dropped");
+        if (event) event(b);
+        zone_ = -1;
+        return ok;
     }
 
     void buzz(int side, float amp) {

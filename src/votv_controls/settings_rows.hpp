@@ -267,9 +267,9 @@ inline void build_rows(Menu& m) {
     tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
     num("grab", "Reach", "grab_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your palm must be to an object for the grip to pick it up. More grabs from further away.");
     num("grab", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
-    num("grab", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
     link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
+    link("grab", "Shoulder backpack", "grab_stash", "Let go of a held object over either shoulder to put it in your backpack.");
     link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
     pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
@@ -277,6 +277,7 @@ inline void build_rows(Menu& m) {
     { Row& r = tog("grab", "Log grabs", "grab_log", 1, "Writes what the grip found to the log (for bug reports)."); r.dev = true; }
 
     page("grab_hold", "Held object", "grab");
+    num("grab_hold", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
     num("grab_hold", "Forward", "grab_obj_x", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object along your fingers (minus = towards the wrist).");
     num("grab_hold", "Right", "grab_obj_y", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object to the right of your hand (minus = left).");
     num("grab_hold", "Up", "grab_obj_z", 0, -40, 40, 0.5f, "%.1f cm", "Moves a held object out of the back of your hand (minus = out of the palm side).");
@@ -285,6 +286,13 @@ inline void build_rows(Menu& m) {
     num("grab_hold", "Roll", "grab_obj_roll", 0, -180, 180, 5, "%.0f deg", "Rolls a held object around your fingers' direction.");
     num("grab_hold", "Hand pose", "grab_hand_pose", 0, 0, 2, 1, "%.0f", "0 = automatic (fingers close by the object's size, a fist on handles), 1 = always a fist, 2 = the curl below.");
     pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
+
+    page("grab_stash", "Shoulder backpack", "grab");
+    tog("grab_stash", "Shoulder backpack", "stash_on", 1, "On: hold an object, reach over either shoulder (you feel a buzz) and let go: it goes into your backpack. Off: it just drops there.");
+    num("grab_stash", "Zone size", "stash_r_cm", 18, 5, 40, 1, "%.0f cm", "How big the area over each shoulder is. More is easier to hit, but may catch objects you meant to drop near your head.");
+    num("grab_stash", "Forward / back", "stash_x", -10, -40, 40, 1, "%.0f cm", "Where the zones sit, from your eyes: minus is behind you, plus is in front.");
+    num("grab_stash", "Out to the side", "stash_y", 18, 0, 50, 1, "%.0f cm", "How far out to each side of your head the zones sit.");
+    num("grab_stash", "Up / down", "stash_z", -15, -60, 20, 1, "%.0f cm", "How far below your eyes the zones sit (minus is lower).");
 
     page("grab_pull", "Pull far objects", "grab");
     tog("grab_pull", "Pull", "pull_on", 1, "On: grip while your palm aims at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
