@@ -84,6 +84,20 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 - New, not included by votv_controls.cpp (build unchanged): `src/votv_controls/body.hpp` (body yaw from head, optional hands blend, height calibration, hip frame, holster zone pick with hysteresis; head-only mode = votv_hands.lua place_holster), `radial.hpp` (hold-E radial: direction -> option, for mainPlayer.setActionIndex), `gestures.hpp` (swing, dig, scrub, near-head). `groundwork_test` PASS (0 failures; mutation run caught 4), added to CMakeLists and build-controls.ps1. Other host tests still PASS.
 - `scripts/build-game-tables.py` (+ `--self-test` PASS) -> `dumps/derived/game_tables.json` (local, gitignored): 2651 props (class, category, mass/volume multipliers, heavy, canHold), 76 tools, 32 equipment slot rows, 44 equipment classes. Local bpdump got a `tables` mode. Rules in `docs/GAME-DATA-TABLES.md`: hotbar has 9 slots (hotbar_1..9), capacity is an item count 2 + jacket 8 + pants 6, overflow drops from the last slot.
 - `docs/BUTTON-MAP-DRAFT.md`: draft map assuming the plan's recommended decisions; not confirmed. `docs/STATE.md` filled in. Merged feature/tools-integration (docs/TOOLS.md) into this branch.
+### 2026-11-30 Claude (performance thread): per-frame cost cuts + frame-time log (feature/performance), not run in game
+
+- User 19:39: "some stutters here and there, but steady framerate in general". Data from run `logs\2026-11-30_19-35-25` (OpenXR/VD, 18m46s, one map load, no view-target change in gameplay):
+  - `GameplayStatics.GetPlayerCameraManager` Lua hook (votv_hand_aim.lua): median 5914 calls per 2 s (~3000/s, ~40 per frame), never quiet. Each call did ~10 engine calls (pawn, controller, 2 exists checks, hand location, camera manager location).
+  - Log volume 880 lines/min; votv_controls_probe.lua (diagnostics) wrote 6586 of 16506 lines, up to 8/s.
+  - votv_menu_camera.lua: in gameplay walked every UserWidget once a second (UMG dot host search); its camera/widget/UFunction probes also ran on any gameplay world/view-target change (only once in this run, so not this run's stutter).
+  - No frame-time source in the log: stutter cause not proven yet. Only real stalls seen: two load-time gaps (3.1 s, 1.4 s).
+  - Game settings: sg.* mostly 2 (Shadow 1, AA 1), 2048x1152, VSync off, FrameRateLimit 0; no shader/pipeline cache files in Saved (UE4.27 D3D11 compiles shaders on first sight: likely source of "here and there" hitches, to confirm with the new log). HAGS on.
+- Changes (all A/B switchable, Developer > Performance):
+  - votv_controls.dll: frame-time log (`perf_log`, default 1): every 30 s frames/mean/p50/p99/max/stutters and the plugin's own tick cost; one line per frame over `perf_hitch_ms` (30). Grep `perf:`.
+  - votv_hand_aim.lua: camera hook does its lookups once per frame (`hand_gpcm_cache`, default 1; 0 = old path).
+  - votv_menu_camera.lua: gameplay remembers the inventory widget instead of walking all widgets every second; camera/widget/UFunction probes only in the main menu unless `diag_probes=1`.
+  - votv_controls_probe.lua: off unless `diag_probes=1`.
+- Next: one test run; read `perf:` lines. If stutters remain with mod tick small, look at game side (shader compile on first sight of objects, UE GC every ~60 s, autosave) and UEVR/VD settings.
 
 ### 2026-11-30 Claude (body-offset thread): player body offset (feature/body-offset), not run in game
 - User: "the player body is way too far behind me". Checked mainPlayer.txt: Mesh (CharacterMesh0, parent pmPivot, child mesh_playerVisible = the OnlyOwnerSee body) gets rel X = VInterpTo(-25 - speed/25, speed 5), clamped 50 cm, every tick (ubergraph F257..F3A0).
@@ -734,3 +748,32 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 ## 2026-11-29 menu defaults + held-flashlight rotation (feature/menu-defaults-flash-rot)
 - Adopted the user's menu values (run 2026-11-29_19-06-43 votv_controls_user.txt) as shipped defaults: hands_x/y/z 3/3/1.5, handsp_x -8, touch_point_curl 0.98, touch_point_thumb 0.72, flash_hold_x/y/z -11/-1.5/-0.5, flash_hold_beam 19, flash_holster_y -8, flash_blind_cone 12.
 - New keys flash_hold_pitch/yaw/roll (menu: Flashlight > Held flashlight), applied in votv_hands.lua light_on_hand on top of flash_hold_tilt; holster page gains yaw/roll rows. Menu open = left grip + B.
+
+## 2026-11-30 palm-aimed pull + game highlight + debug squares toggle (feature/palm-pull)
+- Pull now aims with the use hand's palm (hand mesh -Z): `grab::palm_score` picks the loose prop nearest the palm line within `pull_cone_deg` (12) and `pull_range_cm` (200, the game's look reach), out of `grab_reach_cm`; scanned 20x/s with the same overlap query/prop rules as the hand pick-up. While idle with a candidate the look ray is locked on it (`votv_aim hand ...`); a candidate counts only when the game's own trace confirms it (`lookAtActor` == candidate, so nothing blocks it). Far pulls from the pointing ray are off unless `pull_palm=0` (menu Hand pickup > Pull far objects > Aim with). Near grab unchanged.
+- Highlight: `votv_hl 1/0` Lua event; `votv_hand_aim.lua` shows the game's own HUD bracket (`ui_UI_C.canvas_lookatBounds`, sized by `calcSize` around lookAtActor) while on, hidden otherwise (as before). Switch `pull_highlight`. Untested: whether the flat-camera projection lines up with the object in the headset.
+- Debug squares (lookatBox wire box, fingertip touch boxes) shown only with `debug_squares=1` (Developer > Debug squares, default off).
+- grab_test passes (palm_score cases added). DLL build + in-game test pending.
+
+## 2026-11-30 palm pull fix (feature/palm-pull-fix)
+- Run 2026-11-30_19-14-29: every palm pull armed and flicked but "the game did not carry it" (lookAtActor went to none during the E tap); the idle lock was on for 100 % of look-ray calls (pcm-vs-hand ~90 deg), i.e. a palm candidate nearly always existed with the controller held normally.
+- Fix: the far lock ray now starts just in front of the prop on the palm side (like the near lock), not at the controller; the palm aims only while it faces away from the eyes (`pull_face_deg` 60, menu Pull far objects > Palm facing out).
+
+## 2026-11-30 multi-action objects (feature/multi-interaction)
+
+- Survey of all 286 `getActionOptions` classes: docs/MULTI-ACTIONS.md (40 objects list 2+ actions, 103 loose props add Use next to Grab).
+- ATV mount cause (run 2026-11-30_19-35-25): Sit is only in the hold-E list; short grips = Grab (drag); the 0.99 s hold at 19:48:58 lost `lookAtActor` 0.21 s after E down (hand ray moved during the squeeze), before the 0.2-0.25 s list timer.
+- Fix: `votv_hand_aim.lua` use lock: while the game's E is held (pawn.input_use) and nothing is carried, the look ray stays from the hand's press position to `lookatBox` (hit point at the press). Plugin `votv_aim` locks win; 10 s cap. Setting `hand_use_lock` (menu VR settings > Object actions > Hold on target). Logs "[votv-hand] use lock on/off".
+## 2026-11-30 push swing doors by hand (feature/physical-doors)
+- Game check (decompiled prop_swinger, research note docs/research/doors.md on the dev PC, not committed): every physics-hinged door is `prop_swinger_C` or a child (swingdoor, kitchen, toilet stall, fridge, microwave, fire door, safe, murderhouse, transformer, cremator, village gate). Leaf = its `StaticMesh` (simulated) on a PhysicsConstraint. Lockable leaves stay latched until `open(damage)`; `locked` blocks it. Excluded: sliding base doors (`door_C`), lockers (timeline), plain prop_C gate leaves (lobby/treehouse/farm gate).
+- New `door.hpp` (impulse math, `door_test`) + `door_game.hpp`: each tick, before hand pickup, each palm checks the swing doors within 3 m (GetAllActorsOfClass each second, GetClosestPointOnCollision). Touching (`door_touch_cm` 4): if latched calls `open()`, then AddImpulseAtLocation at the contact point = mass x `door_push_k` x (hand speed into the leaf - leaf point speed), above `door_min_speed`. Grip on a leaf holds that spot and pulls it to the palm (`door_drag_gain`, lets go past `door_break_cm`). Locked: game's locked sound, no push. A grip on a door never reaches the game's E or hand pickup; hand pickup now skips swingers.
+- Menu: VR settings > Doors (+ Fine tuning). Effective values logged as `doors (effective): ...`; touches/pushes/grabs/locks logged as `doors: ...`.
+- Unverified: impulse strength feel, locked sound component name (log says if not found), whether kitchen-door ChildActor overrides change isLockable. DLL build + in-game test pending.
+
+## 2026-11-30 pickup rework: no floating carry, in-world pull glow, Alyx catch (feature/pickup-rework)
+- User test 19:35 (run 2026-11-30_19-35-25): ATV and others "hover in front" (jedi carry); pull "still isn't very good"; HUD bracket misaligned.
+- Cause, floating carry: grip without a palm target fell through to the game's plain E; mainPlayer_C.useAction picks up any hit component that simulates physics (pickupObject, no distance check besides the 200 cm look ray). ATV_C is a Pawn ("not a prop" x8 in the log) so it always went that way.
+- Fix: the game may only carry what the hand holds. A carry this machine didn't start is dropped with mainPlayer_C.dropGrabObject (grip layer held: after it is let go; heavy drag kept only when the palm is within grab_adopt_cm), or taken into the hand when the gripping hand is within grab_adopt_cm (25). The ATV (not a prop) stays the game's E so the multi-action hold-grip list (Sit) works; a short grip on it (the game's floating Grab) is now dropped at once, so moving the ATV by hand is not possible yet. Switch: grab_far_carry=1 (menu Hand pickup > Pull far objects > Catch and carry > Floating carry) brings the flat game's carry back.
+- Cause, pull: 4 of 5 pulls ended "pull -> drop (released in flight)" 30-240 ms after the flick (the hand opens while flicking). Fix: the flight always completes; grip held on arrival = caught, else pull_catch_ms (500) to close the grip, then it drops at the hand.
+- Highlight: no idle look-ray lock and no HUD bracket. The palm candidate is confirmed by our own LineTraceSingle (Visibility, palm to centre, player + prop ignored) and marked with the game's own world glow: GameplayStatics::SpawnEmitterAttached(eff_groundHighlight, root) moved to the bounds centre, as mainPlayer_C highlightNearby does. pull_highlight_size scales it.
+- grab_test passes (catch, no-floating-carry cases). Unverified in game: the glow's look/size, dropGrabObject call. Menu: Pull far objects > Catch and carry (page limit 11 rows).

@@ -47,6 +47,8 @@ inline void build_rows(Menu& m) {
     link("main", "Flashlight", "flash", "Flashlight mod: which hand, where it sits, brightness.");
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
+    link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
+    link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
     link("main", "Marks", "marks", "Marks mod: bookmarking a moment for bug reports (left grip + right stick click).");
     link("main", "Turning and moving", "turn", "Smooth or snap turning, turn speed, running.");
@@ -189,7 +191,7 @@ inline void build_rows(Menu& m) {
     num("touch", "Search range", "touch_range", 60, 10, 200, 5, "%.0f cm", "How close a keypad must be before touch looks for its keys.");
     tog("touch", "Block use at keypads", "touch_block_use", 1, "On: grip (E) with the fingertip at a keypad is kept from the game, so only the finger presses keys.");
     tog("touch", "Block aimed use", "touch_block_aim", 1, "On: pressing grip (E) while aiming at a keypad does nothing.");
-    tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys.");
+    tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys (only with Developer > Debug squares on).");
     num("touch", "Dot size", "touch_marker_cm", 0.5f, 0.1f, 3, 0.1f, "%.1f cm", "Size of the fingertip dot.");
     tog("touch", "Vibrate on press", "touch_haptic", 0, "A short buzz when a key registers (off by default: haptics stay off unless you want them).");
 
@@ -201,7 +203,7 @@ inline void build_rows(Menu& m) {
     num("typing", "Wait before typing", "typing_idle_s", 1.5f, 0.2f, 10, 0.1f, "%.1f s", "How long both controllers must lie still before the hands go to the keyboard.");
     num("typing", "Pick-up distance", "typing_wake_cm", 3, 0.5f, 20, 0.5f, "%.1f cm", "How far a controller must move to bring the hands back. Less reacts faster, more ignores bumps on the desk.");
     tog("typing", "Moving ends typing", "typing_wake_move", 0, "On: lifting a controller (moving it past the pick-up distance) brings the hands back. Off: only a button, trigger or stick does. Keep off on Quest: it switches to hand tracking when the controllers lie still, which moves them.");
-    link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models).");
+    link("typing", "Position: keyboards", "typing_kb", "Where the hands sit on an in-game keyboard (computer and signal desk keys are measured from the game's models), plus fine-tuning per keyboard and key group.");
     link("typing", "Position: no keyboard found", "typing_view", "Where the hands go when no keyboard is near (fallback: a spot in front of you).");
     link("typing", "Rotation", "typing_rot", "Tilt and turn the typing hands.");
     link("typing", "Fingers", "typing_fingers", "How the fingers move when you type.");
@@ -210,20 +212,51 @@ inline void build_rows(Menu& m) {
     cm("typing_view", "Forward", "typing_desk_fwd", 72, "How far in front of you the fingertips sit (measured from where the game puts your view). More moves the hands away.").max = 120;
     cm("typing_view", "Down", "typing_desk_down", 55, "How far below your view the fingertips sit. More moves the hands down.").max = 120;
     num("typing_view", "Apart", "typing_desk_side", 13, 0, 40, 0.5f, "%.1f cm", "How far each hand sits from the middle. More moves the hands apart.");
-    num("typing_view", "Key size", "typing_key_cm", 1.9f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
+    num("typing_view", "Key size", "typing_key_cm", 2.4f, 1, 4, 0.1f, "%.1f cm", "How far a hand slides per key when you type away from the home keys.");
 
     page("typing_kb", "Position: keyboards", "typing");
     tog("typing_kb", "Use measured keys", "typing_measured", 1, "On: key positions come from the game's keyboard models (computer and signal desk). Off: keys are spread over the keyboard's outline.");
     cm("typing_kb", "Towards screen / you", "typing_kb_x", 0, "More moves both hands towards the screen, less towards you.");
-    cm("typing_kb", "Out / in", "typing_kb_y", 0, "More moves the hands apart, less together.");
-    num("typing_kb", "Height over keys", "typing_kb_height", 0.6f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
+    cm("typing_kb", "Out / in", "typing_kb_y", 3.5, "More moves the hands apart, less together.");
+    num("typing_kb", "Height over keys", "typing_kb_height", -0.3f, -3, 6, 0.1f, "%.1f cm", "How high the fingertips rest above the keys. More lifts the hands.");
     num("typing_kb", "Keyboard columns", "typing_cols", 22.5f, 10, 26, 0.5f, "%.1f keys", "Key columns across the in-game keyboard: 22.5 with a number pad, 18.5 without, 15 for a small one. Fixes keys landing too far left or right.");
     tog("typing_kb", "Flip keyboard", "typing_flip", 0, "On if the hands sit at the back of the keyboard facing you.");
+    // per keyboard, per key group offsets (user 2026-11-30: arrows "a little off"; "let me configure precise placement
+    // ... for the keyboards"): typing_<kb>_<group>_<x|y|z>, read by votv_typing.lua
+    {
+        struct Kb { const char* id; const char* name; const char* tip; };
+        const Kb kbs[] = {
+            {"pc", "Computer keyboard", "The keyboard on the desk computers (and laptops)."},
+            {"coords", "Signal desk: coordinates keyboard", "The left keyboard on the big signal desk (the one with the small number keypad)."},
+            {"download", "Signal desk: download keyboard", "The right keyboard on the big signal desk."},
+            {"other", "Other keyboards", "Any other keyboard model the game puts on a computer."},
+        };
+        struct Grp { const char* id; const char* name; const char* what; };
+        const Grp grps[] = {{"main", "Main keys", "letters, numbers and space (and the hands at rest)"},
+                            {"arrow", "Arrows", "the arrow keys and the keys above them"},
+                            {"pad", "Number pad", "the number pad"}};
+        struct Ax { const char* id; const char* name; const char* more; };
+        const Ax axes[] = {{"x", "towards screen", "towards the screen, less towards you"},
+                           {"y", "right / left", "to the right, less to the left"},
+                           {"z", "up / down", "up, less down"}};
+        for (const auto& k : kbs) {
+            const std::string pg = std::string("typing_kb_") + k.id;
+            link("typing_kb", k.name, pg.c_str(), (std::string("Fine-tune where the hands go for each group of keys on this keyboard. ") + k.tip).c_str());
+            page(pg.c_str(), k.name, "typing_kb");
+            for (const auto& g : grps)
+                for (const auto& a : axes) {
+                    const std::string key = std::string("typing_") + k.id + "_" + g.id + "_" + a.id;
+                    const std::string label = std::string(g.name) + ": " + a.name;
+                    const std::string tip = std::string("Moves the hand while it types ") + g.what + " on this keyboard. More moves it " + a.more + ".";
+                    num(pg.c_str(), label.c_str(), key.c_str(), 0, -10, 10, 0.2f, "%.1f cm", tip.c_str());
+                }
+        }
+    }
 
     page("typing_rot", "Rotation", "typing");
-    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", 12, "More tips the fingers down towards the keys, less levels the hands.");
-    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", 8, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
-    deg("typing_rot", "Tilt (roll)", "typing_roll", 12, "More raises the thumb side of both hands, less lays the hands flat.");
+    deg("typing_rot", "Fingers down (pitch)", "typing_pitch", -10, "More tips the fingers down towards the keys, less levels the hands.");
+    deg("typing_rot", "Turn inwards (yaw)", "typing_yaw", -10, "More turns both hands so the fingers point towards the middle, less points them straight ahead.");
+    deg("typing_rot", "Tilt (roll)", "typing_roll", -5, "More raises the thumb side of both hands, less lays the hands flat.");
 
     page("typing_fingers", "Fingers", "typing");
     num("typing_fingers", "Finger press", "typing_press", 0.7f, 0.3f, 1, 0.05f, "%.0f %%", "How far a finger bends down when it presses a key.", 100);
@@ -231,13 +264,36 @@ inline void build_rows(Menu& m) {
     num("typing_fingers", "Hand slide", "typing_follow", 1, 0, 1, 0.05f, "%.0f %%", "How far a hand slides towards a key away from the home row. 100 %: the finger lands on the key.", 100);
     tog("typing_fingers", "Log keys", "typing_log", 0, "Writes every key press to the log (for bug reports).");
 
+    // ---- object actions (votv_hand_aim.lua use lock: keeps the look ray on the object while the game's E is held)
+    page("objects", "Object actions", "main");
+    tog("objects", "Hold on target", "hand_use_lock", 1, "On: while you hold grip on an object, the game keeps looking at it, so its action list (ATV: Sit / Upgrades) opens and letting go picks the lit entry. Off: the list follows your hand and can slip off.");
+
+    // ---- door push mod (door.hpp / door_game.hpp): swing doors (prop_swinger_C) moved by the hand
+    page("doors", "Doors", "main");
+    tog("doors", "Push doors", "door_on", 1, "On: swing doors (not the sliding base doors) move when your hand pushes them, no E needed. Off: doors work as in the flat game.");
+    tog("doors", "Grip to pull", "door_grip_pull", 1, "On: hold grip with your hand on a door to hold it and pull it towards you. Off: grip on a door does nothing.");
+    num("doors", "Push strength", "door_push_k", 0.5f, 0.05f, 2, 0.05f, "%.2f", "How much of your hand's speed goes into the door. More: doors swing faster and further. Less: gentler.");
+    num("doors", "Pull follow", "door_drag_gain", 10, 1, 40, 1, "%.0f", "With grip held: how tightly the door follows your hand. More: snappier. Less: softer, heavier feel.");
+    link("doors", "Fine tuning", "doors_fine", "Touch distance, slowest and fastest push, and when a held door lets go.");
+    tog("doors", "Locked sound", "door_locked_sound", 1, "On: pushing a locked door plays the game's own locked sound.");
+    tog("doors", "Heavy doors", "door_heavy", 1, "On: heavy doors (cremator door, village gate) can be pushed by hand too. Off: those keep the game's E.");
+    tog("doors", "Vibrate", "door_haptic", 0, "A short buzz when your hand first touches a door.");
+    pct("doors", "Vibration strength", "door_haptic_amp", 0.25f, "Strength of the door touch buzz.");
+    { Row& r = tog("doors", "Log doors", "door_log", 1, "Writes door touches, pushes and locks to the log (for bug reports)."); r.dev = true; }
+
+    page("doors_fine", "Door fine tuning", "doors");
+    num("doors_fine", "Touch distance", "door_touch_cm", 4, 0.5f, 20, 0.5f, "%.1f cm", "How close your palm must be to a door to push it. More pushes from further away.");
+    num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
+    num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
+    num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+
     // ---- hand pickup + pull mod (grab.hpp / grab_game.hpp, votv_hand_aim.lua look-ray lock)
     page("grab", "Hand pickup", "main");
     tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
     num("grab", "Reach", "grab_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your palm must be to an object for the grip to pick it up. More grabs from further away.");
     num("grab", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
     num("grab", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
-    link("grab", "Pull far objects", "grab_pull", "Point at an object, hold grip and flick your wrist: it flies to your hand.");
+    link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
@@ -256,12 +312,23 @@ inline void build_rows(Menu& m) {
     pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
 
     page("grab_pull", "Pull far objects", "grab");
-    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while pointing at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
+    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while your palm aims at a far object locks it; flick your wrist or pull your hand back and it flies to you. Grip when it arrives to catch it.");
+    choice("grab_pull", "Aim with", "pull_palm", 1, {"Pointing", "Palm"}, "Palm: only the object your open palm faces can be pulled. Pointing: the object the controller points at (old way).");
+    num("grab_pull", "Palm aim width", "pull_cone_deg", 12, 2, 40, 1, "%.0f deg", "How far off your palm's line an object may be and still be picked. More is easier to hit, less is more precise.");
+    num("grab_pull", "Pull range", "pull_range_cm", 200, 50, 200, 10, "%.0f cm", "The farthest object you can pull. 200 cm is as far as the game itself lets you reach.");
+    num("grab_pull", "Palm facing out", "pull_face_deg", 60, 10, 90, 5, "%.0f deg", "How squarely your palm must face away from you before it aims. Less: only a clearly open palm aims, so normal pointing is never taken over.");
+    tog("grab_pull", "Highlight target", "pull_highlight", 1, "On: the object your palm aims at glows in the world (the game's own highlight glow), so you see what you'll pull.");
+    num("grab_pull", "Highlight size", "pull_highlight_size", 1, 0.2f, 4, 0.1f, "%.1fx", "How big the glow on the pull target is.");
     num("grab_pull", "Flick speed", "pull_flick_dps", 300, 100, 1200, 25, "%.0f deg/s", "How fast you must turn your wrist to pull. Less pulls with a gentler flick.");
     num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");
     num("grab_pull", "Lock delay", "pull_arm_ms", 120, 0, 1000, 10, "%.0f ms", "Hand movement this soon after the grip press is ignored, so the press itself can't pull.");
-    num("grab_pull", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
-    tog("grab_pull", "Old far carry", "grab_far_carry", 0, "Only with Pull off: On lets grip carry far objects floating in front of you as in the flat game.");
+    link("grab_pull", "Catch and carry", "grab_catch", "Flight time, catching a pulled object, and what happens when the game picks something up from afar.");
+
+    page("grab_catch", "Catch and carry", "grab_pull");
+    num("grab_catch", "Flight time", "pull_time_s", 0.45f, 0.1f, 2, 0.05f, "%.2f s", "How long a pulled object takes to reach your hand. Less is faster.");
+    num("grab_catch", "Catch time", "pull_catch_ms", 500, 0, 2000, 50, "%.0f ms", "You can open your hand while it flies. When it arrives you have this long to close the grip and catch it; after that it drops.");
+    tog("grab_catch", "Floating carry", "grab_far_carry", 0, "Off: the game may only carry what your hand holds; anything it picks up from afar (floating in front of you) is dropped at once. On: the flat game's floating carry comes back.");
+    num("grab_catch", "Take-over distance", "grab_adopt_cm", 25, 5, 60, 5, "%.0f cm", "If the game picks something up this close to your gripping hand, it goes into your hand instead of being dropped.");
 
     page("grab_pose", "Grab poses", "grab");
     pct("grab_pose", "Small object curl", "grab_curl_small", 0.95f, "How far the fingers close around a small object (a can, a cup). 100 % is a fist.");
@@ -311,10 +378,19 @@ inline void build_rows(Menu& m) {
     act("dev", "Recentre view", kActRecentre, "Recentres the VR view (same as holding the menu button).");
     act("dev", "Reload settings files", kActReloadFiles, "Reads the shipped and your settings files again (after editing them by hand).");
     tog("dev", "Show developer rows", "vrmenu_dev", 0, "Shows extra rows meant for debugging (orange).");
+    link("dev", "Performance", "perf", "Frame-time log and switches for the mod's own per-frame work.");
+    tog("dev", "Debug squares", "debug_squares", 0, "On: shows the debug boxes on the fingertips and at the hand's aim point. Off hides them.");
     { Row& r = tog("dev", "Hand marker box", "hand_marker_box", 1, "Debug box at the hand aim point."); r.dev = true; }
     { Row& r = tog("dev", "Touch log", "touch_log", 1, "Writes finger touch events to the UEVR log."); r.dev = true; }
     { Row& r = num("dev", "Hand bounds", "hands_bounds", 20, 1, 100, 1, "%.0f", "Bounds scale of the hand meshes (keeps them from being culled per eye)."); r.dev = true; }
     { Row& r = choice("dev", "Triangle sides", "handsp_winding", 2, {"File", "Flipped", "Both"}, "Hand mesh triangle order. Both draws whichever side faces the eye. Next start."); r.dev = true; }
+
+    // ---- performance (2026-11-30): measure stutters, A/B the mod's own per-frame work
+    page("perf", "Performance", "dev");
+    tog("perf", "Frame-time log", "perf_log", 1, "On: writes a frame-time summary every 30 s and one line per stutter to the UEVR log. Off: nothing.");
+    num("perf", "Stutter threshold", "perf_hitch_ms", 30, 15, 200, 5, "%.0f ms", "A frame longer than this counts as a stutter in the log. Lower catches smaller ones.");
+    tog("perf", "Camera hook cache", "hand_gpcm_cache", 1, "On: the hand-aim hook does its lookups once per frame instead of ~40 times. Off: old behaviour (for comparing).");
+    tog("perf", "Gameplay probes", "diag_probes", 0, "On: debug probes also run in gameplay (they walk every widget and log a lot; can stutter). Off: main menu only.");
 }
 
 }  // namespace vmenu

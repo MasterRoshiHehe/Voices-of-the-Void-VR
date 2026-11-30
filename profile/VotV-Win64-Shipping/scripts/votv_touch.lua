@@ -28,7 +28,7 @@
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-touch] " .. tostring(s)) end) end
 
 local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0, touch_depth = 0.2, touch_release = 0.8, touch_face_only = 1,
-              touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1, touch_marker = 1, touch_marker_cm = 0.5 }
+              touch_cooldown_ms = 150, touch_range = 60, touch_haptic = 0, touch_log = 1, touch_marker = 1, touch_marker_cm = 0.5, debug_squares = 0 }
 
 local tips = {}          -- [side] = { p = bool, x, y, z }
 local function parse_cfg(text)
@@ -149,7 +149,7 @@ local function fname(n)
 end
 local function marker(side, tip)
     local m = st.markers[side]
-    if cfg.touch_marker == 0 or tip == nil then
+    if cfg.touch_marker == 0 or cfg.debug_squares == 0 or tip == nil then   -- debug visual (user 2026-11-30): Developer > Debug squares
         if m ~= nil and UEVR_UObjectHook.exists(m) then pcall(function() m:SetHiddenInGame(true, false) end) end
         return
     end

@@ -9,6 +9,7 @@
 // A prop counts only if the game itself would pick it up with E: a prop_C with a physics-simulating component,
 // not propData.heavy (those keep the game's drag) and not propData.ignoreInteractions (the game refuses those).
 #pragma once
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -65,6 +66,10 @@ public:
 
     // p: the pad as the mapper will see it (holster / keypad masks already applied). raw: the physical buttons.
     // use_side: 1 = right hand uses (0 left-handed). blocked: no new pick-ups. abort: give everything back.
+    // for door_game.hpp
+    static API::UObject* obj_prop_pub(API::UObject* o, const wchar_t* name) { return obj_prop(o, name); }
+    static std::string name_pub(API::UObject* o) { return name_of(o); }
+
     void tick(votv::PadState& p, uint16_t raw, double t, int use_side, bool blocked, bool abort, handmesh::HandMeshes& hands) {
         const uint16_t use_bit = use_side ? votv::PAD_RSHOULDER : votv::PAD_LSHOULDER;
         const uint16_t layer_bit = use_side ? votv::PAD_LSHOULDER : votv::PAD_RSHOULDER;
@@ -83,20 +88,41 @@ public:
 
         API::UObject* grabbing = pawn ? obj_prop(pawn, L"grabbing_component") : nullptr;
         in.grabbing = alive(grabbing);
+        in.heavy = in.grabbing && pawn->get_bool_property(L"grabsHeavy");
 
         V3 palm, fx, fy, fz, hd;
         const bool have_hand = pawn != nullptr && hands.palm_world(use_side, palm, fx, fy, fz);
         const bool have_head = have_hand && head && head(hd);
         if (!have_hand) in.blocked = true;
         motion(t, have_hand && have_head, palm, fx, fy, fz, hd, in);
+        float carry_d = -1;   // the game's carried component: its bounds' distance from the palm
+        if (in.grabbing && have_hand) {
+            V3 o, e; float r;
+            if (bounds(grabbing, o, e, r)) carry_d = grab::box_dist(gv(palm), gv(o), gv(e));
+        }
+        in.foreign_near = carry_d >= 0 && carry_d <= m.s.adopt_cm;
+
+        // palm aim (pull candidate) while idle and not already gripping
+        const bool can_scan = m.s.pull && m.s.pull_palm && m.state() == grab::St::Idle && !grip_was_ && !in.blocked && !in.abort && !in.grabbing && have_hand;
+        if (can_scan) scan(pawn, palm, fz, t, have_head ? &hd : nullptr); else if (m.state() != grab::St::Armed) cand_a_ = cand_c_ = nullptr;
+        const bool cand_seen = alive(cand_a_) && alive(cand_c_);   // scan() only keeps one the palm can see (clear line)
 
         if (in.grip && !grip_was_ && m.state() == grab::St::Idle && !in.blocked && !in.abort && !in.layer && !in.other_mask && !in.grabbing)
-            probe(pawn, palm, in);
+            probe(pawn, palm, in, cand_seen);
         grip_was_ = in.grip;
         if (m.state() == grab::St::Armed) in.target_ok = alive(target_actor_) && alive(target_comp_);
 
         const grab::Out o = m.step(in);
         if (!o.event.empty() && event) event(o.event);
+        if (o.drop_now && pawn != nullptr) {
+            Call d(pawn, L"dropGrabObject");   // the game's own drop (ReleaseComponent, heavy constraints, objectDropped)
+            const bool ok = d.run();
+            if (event) {
+                char b[200];
+                snprintf(b, sizeof b, "grab: dropped %s (%.0f cm from the palm, heavy %d)%s", name_of(obj_prop(pawn, L"grabbing_actor")).c_str(), carry_d, in.heavy ? 1 : 0, ok ? "" : " - dropGrabObject not found");
+                event(b);
+            }
+        }
         if (o.mask) p.buttons &= ~use_bit;
         if (o.e_down && use_key) use_key(true);
         if (o.e_up && use_key) use_key(false);
@@ -130,7 +156,16 @@ public:
             }
         } else grip_ = {};
         if (!o.hold) grip_.on = grip_.on && in.grabbing;
-        aim(o.aim, palm, hd, have_head, locked ? &lock_s : nullptr, &lock_t);
+        // The look ray is no longer locked on an idle candidate (user 2026-11-30: the HUD bracket it produced is
+        // misaligned; it also kept the look ray off where the hand points). The candidate is marked in the world.
+        aim(o.aim, m.far_target(), target_comp_, palm, hd, have_head, locked ? &lock_s : nullptr, &lock_t);
+        highlight(false, t);   // keep the game's flat HUD bracket hidden
+        API::UObject* glow_a = nullptr; API::UObject* glow_c = nullptr;
+        if (m.s.pull_hl && pawn != nullptr) {
+            if (m.state() == grab::St::Armed && m.far_target()) { glow_a = target_actor_; glow_c = target_comp_; }
+            else if (can_scan && cand_seen) { glow_a = cand_a_; glow_c = cand_c_; }
+        }
+        world_glow(pawn, glow_a, glow_c, t);
         float curl[5];
         const int hp = m.s.hand_pose;
         if (o.pose == grab::Pose::Grab && hp == 2) { for (float& c : curl) c = m.s.hand_curl; curl[0] = m.s.hand_curl * 0.8f; hands.set_override(use_side, true, curl); }
@@ -145,7 +180,17 @@ private:
     API::UObject* pawn_ = nullptr;
     API::UObject* target_actor_ = nullptr;
     API::UObject* target_comp_ = nullptr;
+    API::UObject* cand_a_ = nullptr;   // palm-aim pull candidate (actor, component)
+    API::UObject* cand_c_ = nullptr;
+    double scan_t_ = -1e9, hl_t_ = -1e9;
+    int hl_ = -1;                      // HUD bracket shown (1) / hidden (0) as last sent to votv_hand_aim.lua
     API::UClass* prop_cls_ = nullptr;
+    API::UClass* swinger_cls_ = nullptr;   // prop_swinger_C: hinged doors, door_game.hpp handles them
+    API::UObject* glow_ = nullptr;         // ParticleSystemComponent: in-world highlight on the pull target
+    API::UObject* glow_for_ = nullptr;     // the actor it is on
+    API::UObject* glow_fx_ = nullptr;      // ParticleSystem eff_groundHighlight
+    API::UObject* gps_ = nullptr;          // GameplayStatics default object
+    double glow_t_ = -1e9, glow_fail_t_ = -1e9;
     API::UClass* player_cls_ = nullptr;
     API::UObject* ksl_ = nullptr;   // KismetSystemLibrary default object (static calls)
     bool grip_was_ = false, aiming_ = false, have_prev_ = false;
@@ -183,6 +228,8 @@ private:
         if (!alive(actor)) { why = "no actor"; return false; }
         if (prop_cls_ == nullptr) prop_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/prop.prop_C");
         if (prop_cls_ == nullptr || !actor->is_a(prop_cls_)) { why = "not a prop"; return false; }
+        if (swinger_cls_ == nullptr) swinger_cls_ = API::get()->find_uobject<API::UClass>(L"BlueprintGeneratedClass /Game/objects/prop_swinger.prop_swinger_C");
+        if (swinger_cls_ != nullptr && actor->is_a(swinger_cls_)) { why = "a swing door (the hand pushes those)"; return false; }
         auto* pd = find_prop(actor->get_class(), L"propData");
         if (pd == nullptr) { why = "no propData"; return false; }
         auto* st = ((API::FStructProperty*)pd)->get_struct();
@@ -209,7 +256,7 @@ private:
     }
 
     // Grip pressed: a loose prop at the palm (nearest by its bounds), else the game's look target.
-    void probe(API::UObject* pawn, V3 palm, grab::In& in) {
+    void probe(API::UObject* pawn, V3 palm, grab::In& in, bool cand_seen) {
         std::string log = "grab: grip at ";
         char b[160];
         snprintf(b, sizeof b, "palm %.0f %.0f %.0f: ", palm.x, palm.y, palm.z); log += b;
@@ -247,6 +294,9 @@ private:
         if (best_c != nullptr) {
             in.at_palm = true; target_actor_ = best_a; target_comp_ = best_c;
             snprintf(b, sizeof b, "; hand pick-up %s (%.1f cm)", name_of(best_a).c_str(), best); log += b;
+        } else if (m.s.pull_palm && cand_seen && alive(cand_a_) && alive(cand_c_)) {
+            in.at_ray = true; target_actor_ = cand_a_; target_comp_ = cand_c_;
+            log += "; palm aims at " + name_of(cand_a_) + " (pull)";
         } else {
             // the look ray's target (from the hand): the component the game would grab (pickupObject: hit component,
             // or the root when only the root simulates, useAction 0C91)
@@ -260,7 +310,9 @@ private:
                 if (comp != nullptr && bounds(comp, o, e, rad)) {
                     const float d = grab::box_dist(gv(palm), gv(o), gv(e));
                     target_actor_ = la; target_comp_ = comp;
-                    if (d <= m.s.reach_cm) in.at_palm = true; else in.at_ray = true;
+                    if (d <= m.s.reach_cm) in.at_palm = true;
+                    else if (!m.s.pull_palm) in.at_ray = true;   // far pulls come from the palm aim only
+                    else { target_actor_ = target_comp_ = nullptr; log += "; look target out of reach and not aimed with the palm"; }
                     snprintf(b, sizeof b, "; look target %s %.0f cm from the palm (%s)", name_of(la).c_str(), d, in.at_palm ? "hand pick-up" : "pull"); log += b;
                 } else log += "; look target " + name_of(la) + " not loose";
             } else if (alive(la)) log += "; look target " + name_of(la) + ": " + why;
@@ -295,7 +347,7 @@ private:
 
     // Look-ray lock: near pick-ups aim from a point between the head and the prop (outside the prop, past the
     // hand), pulls aim from the hand. Sent every tick while on (votv_hand_aim.lua drops a lock older than 0.25 s).
-    void aim(bool on, V3 palm, V3 hd, bool have_head, const V3* hold_s = nullptr, const V3* hold_t = nullptr) {
+    void aim(bool on, bool far_mode, API::UObject* comp, V3 palm, V3 hd, bool have_head, const V3* hold_s = nullptr, const V3* hold_t = nullptr) {
         V3 o, e; float r = 0;
         if (!on && hold_s != nullptr && hold_t != nullptr) {   // held by a grip spot: carry target lock
             char b[160];
@@ -304,21 +356,151 @@ private:
             aiming_ = true;
             return;
         }
-        if (on && alive(target_comp_) && bounds(target_comp_, o, e, r)) {
+        if (on && alive(comp) && bounds(comp, o, e, r)) {
             char b[160];
-            if (!m.far_target() && have_head) {
+            if (!far_mode && have_head) {
                 V3 d = hd - o;
                 const float dl = std::sqrt(d.dot(d));
                 const float back = std::min(dl, std::max(30.f, r + 15.f));
                 const V3 s = dl > 1e-3f ? o + d * (back / dl) : hd;
                 snprintf(b, sizeof b, "%.2f %.2f %.2f %.2f %.2f %.2f", s.x, s.y, s.z, o.x, o.y, o.z);
-            } else snprintf(b, sizeof b, "hand %.2f %.2f %.2f", o.x, o.y, o.z);
+            } else {
+                // far (pull): the ray starts just in front of the prop on the palm side, not at the controller (run
+                // 19:14: from the controller, through the palm, the game lost the target during the flick and the E tap
+                // found nothing). The candidate is only offered when the game's own trace reached it from the hand.
+                V3 d = palm - o;
+                const float dl = std::sqrt(d.dot(d));
+                const float back = std::min(dl, std::max(30.f, r + 15.f));
+                const V3 s = dl > 1e-3f ? o + d * (back / dl) : palm;
+                snprintf(b, sizeof b, "%.2f %.2f %.2f %.2f %.2f %.2f", s.x, s.y, s.z, o.x, o.y, o.z);
+            }
             API::get()->dispatch_lua_event("votv_aim", b);
             aiming_ = true;
             return;
         }
         (void)palm;
         if (aiming_) { aiming_ = false; API::get()->dispatch_lua_event("votv_aim", "off"); }
+    }
+
+    // Palm aim: the loose prop nearest the palm's line (palm normal = hand mesh -Z), out of reach and within
+    // pull_range_cm. Same overlap query and prop rules as the hand pick-up (the game's obj_phys type, loose_prop).
+    // Only while the palm faces away from the eyes (within pull_face_deg of the head-to-palm line): run 19:14 had a
+    // candidate almost all the time with the controller held normally (palm sideways), which kept the game's look ray
+    // off where the controller pointed.
+    void scan(API::UObject* pawn, V3 palm, V3 up, double t, const V3* head) {
+        if (t - scan_t_ < 50) { if (!alive(cand_a_) || !alive(cand_c_)) cand_a_ = cand_c_ = nullptr; return; }   // 20 scans a second
+        scan_t_ = t;
+        cand_a_ = cand_c_ = nullptr;
+        const V3 n = up * -1.f;
+        if (head != nullptr) {
+            const V3 away = palm - *head;
+            const float l = std::sqrt(away.dot(away));
+            if (l > 1.f && n.dot(away) / l < std::cos(m.s.pull_face_deg * grab::kDeg)) return;
+        }
+        const float half = std::max(10.f, m.s.pull_range_cm * 0.5f);
+        Call c(ksl(), L"SphereOverlapComponents");
+        static uint8_t types[1] = {3};
+        handmesh::TArr<uint8_t> ta{types, 1, 1};
+        API::UObject* ign[1] = {pawn};
+        handmesh::TArr<API::UObject*> ia{ign, 1, 1};
+        handmesh::TArr<API::UObject*> out{nullptr, 0, 0};
+        API::UObject* none = nullptr;
+        const V3 centre = palm + n * half;
+        if (!(c.ok() && c.set(L"WorldContextObject", pawn) && c.set(L"SpherePos", centre) && c.set(L"SphereRadius", half)
+              && c.set(L"ObjectTypes", ta) && c.set(L"ComponentClassFilter", none) && c.set(L"ActorsToIgnore", ia) && c.set(L"OutComponents", out)
+              && c.run() && c.get(L"OutComponents", out))) return;
+        API::TArray<API::UObject*> own{out.data, out.num, out.max};   // engine memory: freed by its destructor
+        struct C { float sc; API::UObject* a; API::UObject* c; V3 o; };
+        std::vector<C> cs;
+        for (int i = 0; i < out.num; ++i) {
+            API::UObject* comp = out.data[i];
+            V3 o, e; float r;
+            if (!bounds(comp, o, e, r)) continue;
+            const float sc = grab::palm_score(gv(palm), gv(n), gv(o), gv(e), m.s.reach_cm, m.s.pull_range_cm, m.s.pull_cone_deg);
+            if (sc < 0 || !simulating(comp)) continue;
+            Call g(comp, L"GetOwner");
+            API::UObject* actor = nullptr;
+            std::string why;
+            if (!g.run() || !g.get(L"ReturnValue", actor) || !loose_prop(actor, why)) continue;
+            cs.push_back({sc, actor, comp, o});
+        }
+        std::sort(cs.begin(), cs.end(), [](const C& x, const C& y) { return x.sc < y.sc; });
+        // the best-aimed one the palm can see (nothing in between); replaces the game's look-ray check, which needed
+        // the look ray locked on the candidate
+        int traces = 0;
+        for (const C& k : cs) {
+            if (++traces > 3) break;
+            if (clear_line(pawn, palm, k.a, k.o)) { cand_a_ = k.a; cand_c_ = k.c; break; }
+        }
+    }
+    // The game's own HUD bracket (ui_UI_C.canvas_lookatBounds, drawn around lookAtActor) on/off: votv_hand_aim.lua
+    // hides it otherwise. Sent on change and once a second.
+    void highlight(bool on, double t) {
+        if ((on ? 1 : 0) == hl_ && t - hl_t_ < 1000) return;
+        hl_ = on ? 1 : 0; hl_t_ = t;
+        API::get()->dispatch_lua_event("votv_hl", on ? "1" : "0");
+    }
+
+    // Clear line from just in front of the palm to the prop's centre (Visibility channel, the player and the prop
+    // ignored): true when nothing else is in between.
+    bool clear_line(API::UObject* pawn, V3 palm, API::UObject* actor, V3 to) {
+        Call c(ksl(), L"LineTraceSingle");
+        V3 d = to - palm;
+        const float l = std::sqrt(d.dot(d));
+        if (!c.ok() || l < 1.f) return false;
+        const V3 from = palm + d * (std::min(8.f, l * 0.5f) / l);
+        API::UObject* ign[2] = {pawn, actor};
+        handmesh::TArr<API::UObject*> ia{ign, 2, 2};
+        uint8_t chan = 0;   // TraceTypeQuery1 = Visibility
+        bool f = false, t = true;
+        if (!(c.set(L"WorldContextObject", pawn) && c.set(L"Start", from) && c.set(L"End", to) && c.set(L"TraceChannel", chan)
+              && c.set(L"bTraceComplex", f) && c.set(L"ActorsToIgnore", ia) && c.set(L"bIgnoreSelf", t) && c.run())) return false;
+        bool hit = true;
+        return c.get(L"ReturnValue", hit) && !hit;
+    }
+
+    // In-world marker on the pull target: the game's own highlight glow, spawned the way mainPlayer_C's
+    // highlightNearby does it (GameplayStatics::SpawnEmitterAttached(eff_groundHighlight, root), moved to the
+    // bounds' centre). A world particle, so it sits on the object in both eyes, unlike the flat HUD bracket.
+    void world_glow(API::UObject* pawn, API::UObject* actor, API::UObject* comp, double t) {
+        if (actor != glow_for_ || !alive(glow_)) {
+            if (alive(glow_)) { Call d(glow_, L"K2_DestroyComponent"); d.set(L"Object", glow_); d.run(); }
+            glow_ = nullptr; glow_for_ = nullptr;
+            if (actor == nullptr || !alive(actor) || !alive(comp)) return;
+            if (t - glow_fail_t_ < 2000) return;
+            if (glow_fx_ == nullptr) glow_fx_ = API::get()->find_uobject<API::UObject>(L"ParticleSystem /Game/particles/flares/eff_groundHighlight.eff_groundHighlight");
+            if (gps_ == nullptr) {
+                auto* cls = API::get()->find_uobject<API::UClass>(L"Class /Script/Engine.GameplayStatics");
+                if (cls != nullptr) gps_ = cls->get_class_default_object();
+            }
+            API::UObject* root = nullptr;
+            { Call r(actor, L"K2_GetRootComponent"); r.run(); r.get(L"ReturnValue", root); }
+            Call c(gps_, L"SpawnEmitterAttached");
+            const V3 zero{0, 0, 0}, one{m.s.hl_scale, m.s.hl_scale, m.s.hl_scale};
+            const grab::Rot rz{};
+            bool tr = true; uint8_t zb = 0;
+            API::UObject* fx = glow_fx_;
+            if (fx == nullptr || !alive(root) || !c.ok() || !c.set(L"EmitterTemplate", fx) || !c.set(L"AttachToComponent", root) || !c.set(L"Location", zero)
+                || !c.set(L"Rotation", rz) || !c.set(L"Scale", one) || !c.set(L"LocationType", zb) || !c.set(L"bAutoDestroy", tr)) {
+                glow_fail_t_ = t;
+                if (event) event(std::string("grab: highlight glow unavailable (") + (fx == nullptr ? "eff_groundHighlight not loaded" : "SpawnEmitterAttached call") + ")");
+                return;
+            }
+            c.set(L"PoolingMethod", zb);
+            if (!c.set(L"bAutoActivateSystem", tr)) c.set(L"bAutoActivate", tr);
+            API::UObject* pc = nullptr;
+            if (!c.run() || !c.get(L"ReturnValue", pc) || !alive(pc)) { glow_fail_t_ = t; return; }
+            glow_ = pc; glow_for_ = actor; glow_t_ = -1e9;
+        }
+        if (t - glow_t_ < 100) return;   // follow the object's centre 10x a second (it is attached to the root anyway)
+        glow_t_ = t;
+        V3 o, e; float r;
+        if (bounds(comp, o, e, r)) {
+            Call s(glow_, L"K2_SetWorldLocation");
+            bool f = false;
+            if (s.set(L"NewLocation", o)) { s.set(L"bSweep", f); s.set(L"bTeleport", f); s.run(); }
+        }
+        (void)pawn;
     }
 
     void buzz(int side, float amp) {
