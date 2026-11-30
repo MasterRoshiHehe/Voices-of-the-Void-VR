@@ -188,6 +188,16 @@ eat_haptic=0
 eat_haptic_amp=0.3
 eat_log=1
 eat_foods=prop_food_C,prop_cannedFood_C,prop_snack_C,prop_pizza_C,prop_popcorn_C,prop_jar_honey_C,prop_arirGamerYogur_C
+# Tearing packets (tear_game.hpp): hold a packet, grip it with the other hand, pull apart = the game's Use (open). Menu: VR settings > Tearing packets.
+tear_on=1
+tear_reach_cm=10
+tear_pull_cm=12
+tear_hold_ms=900
+tear_stretch=0.25
+tear_haptic=1
+tear_haptic_amp=0.4
+tear_log=1
+tear_items=prop_food_mre_C,prop_medkit_pack_C
 # World notes (notes_game.hpp): the held note's page printed on its paper. Menu: VR settings > Notes.
 notes_on=1
 notes_text_cm=0.6
