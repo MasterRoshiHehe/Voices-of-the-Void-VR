@@ -136,6 +136,7 @@ inline void build_rows(Menu& m) {
     num("hud", "Sideways", "uevr.UI_X_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD to the right, less to the left.");
     num("hud", "Up / down", "uevr.UI_Y_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD up, less down.");
     tog("hud", "Follow head", "uevr.UI_FollowView", 0, "On keeps the HUD in front of your face as you turn your head. Off leaves it where it is (comfort default).");
+    tog("hud", "Pause menu stays put", "ctl_ui_still", 1, "On: the pause menu and inventory stay fixed in place while open. Off: they turn with your head (old way).");
 
     // ---- flashlight mod (votv_hands.lua)
     page("flash", "Flashlight", "main");

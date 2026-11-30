@@ -132,7 +132,7 @@ public:
         struct ModTime { VotvControls* p; double t0; ~ModTime() { p->perf_mod_ms(now_ms() - t0); } } mod_time{this, t};
         if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
-        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); }
+        if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); check_cursor_screen(); }
         if (t - uevr_check_t_ > 1000) { uevr_check_t_ = t; enforce_uevr_values(); }
         if (t - cfg_sent_t_ > 2000) { cfg_sent_t_ = t; API::get()->dispatch_lua_event("votv_cfg", settings_text_.c_str()); }
 
@@ -732,6 +732,8 @@ private:
     int aim_method_{-1};
     int computer_aim_{0};
     bool computer_view_{false};
+    bool cursor_screen_{false};   // votv_pointer active on UEVR's UI layer (pause menu, inventory) in stereo
+    bool ui_still_{true};         // ctl_ui_still: game aim (0) while a cursor screen is open, so its UEVR screen stays put
     double computer_check_t_{0};
     std::string blocked_{"start"};
     fs::file_time_type settings_mtime_{};
@@ -1013,14 +1015,15 @@ private:
         int aim = (int)num("ctl_aim_method", 1);   // UEVR enum: 0 game, 1 head, 2 right controller, 3 left; hand ray: votv_hand_aim.lua
         if (s.left_handed && aim == 2) aim = 3;
         if (aim >= 0 && aim <= 5) aim_method_ = aim;
+        ui_still_ = num("ctl_ui_still", 1) != 0;  // Game HUD and pause menu > Pause menu stays put
         computer_aim_ = (int)num("ctl_computer_aim", 0);  // UEVR aim while the game holds the view on a computer; -1 = no change
         // Applied (and re-applied) by enforce_uevr_values: UEVR loads the profile config *after* plugins
         // initialise, which overwrote these on the 01:40 run (aim stayed 0, snap turn off).
         uevr_check_t_ = 0;
         if (was_enabled && !s.enabled) mapper_.release_all("disabled");
-        log("settings %s (%s): enabled=%d left_handed=%d aim=%d snap=%d zero_pad=%d trig=%.2f/%.2f move=%.2f",
+        log("settings %s (%s): enabled=%d left_handed=%d aim=%d computer_aim=%d ui_still=%d snap=%d zero_pad=%d trig=%.2f/%.2f move=%.2f",
             first ? "loaded" : "reloaded", menu_.store.lines.empty() ? "file missing, defaults" : (menu_.store.user.empty() ? "file" : "file + user"), s.enabled, s.left_handed,
-            aim_method_, snap_turn_, zero_pad_, s.trigger_press, s.trigger_release, s.move_threshold);
+            aim_method_, computer_aim_, ui_still_, snap_turn_, zero_pad_, s.trigger_press, s.trigger_release, s.move_threshold);
     }
 
     // UEVR mod values this plugin owns. Checked every second; re-set and logged when they differ (profile
@@ -1045,6 +1048,22 @@ private:
               std::to_string(now && computer_aim_ >= 0 ? computer_aim_ : aim_method_));
     }
 
+    // Pause menu / inventory (votv_pointer active outside the 2D main menu). Cause of "the pause menu moves with my head"
+    // (run 2026-11-30_23-48-45, Esc at 23:53:17): gameplay runs UEVR head aim (VR_AimMethod 1), which turns the game's
+    // control rotation with the head, and UEVR's UI screen sits on that rotation (aim 2 moved the whole HUD with the hand,
+    // user 2026-11-27 02:56). The pause menu pauses the game, so game aim (0) leaves nothing turning the screen: it stays
+    // where it opened, as at a computer (ctl_computer_aim) and in the main menu (menu pin).
+    void check_cursor_screen() {
+        bool twod = false;
+        try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
+        const bool now = !twod && pointer_active();
+        if (now == cursor_screen_) return;
+        cursor_screen_ = now;
+        uevr_check_t_ = 0;  // apply the aim change on this tick
+        event(std::string("cursor screen ") + (now ? "open (pause menu / inventory)" : "closed") + ", aim " +
+              std::to_string(now && ui_still_ ? 0 : aim_method_) + (now && !ui_still_ ? " (ctl_ui_still=0: screen follows the aim)" : ""));
+    }
+
     void enforce_uevr_values() {
         // Flat 2D main menu: votv_menu_camera.lua pins the screen (forces aim 0, snap off) and restores the
         // saved values when the menu is left, so don't fight it here (menu-laser thread, 2026-11-27).
@@ -1052,7 +1071,8 @@ private:
         try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
         if (twod) return;
         if (!uevr_applied_) { uevr_applied_ = true; apply_uevr_keys(""); }
-        const int aim = (computer_view_ && computer_aim_ >= 0 && computer_aim_ <= 5) ? computer_aim_ : aim_method_;
+        int aim = (computer_view_ && computer_aim_ >= 0 && computer_aim_ <= 5) ? computer_aim_ : aim_method_;
+        if (cursor_screen_ && ui_still_) aim = 0;
         const std::string want_aim = std::to_string(aim);
         const bool want_snap = snap_turn_ && !layer_on_;
         const std::string aim_now = API::VR::get_mod_value<std::string>("VR_AimMethod");

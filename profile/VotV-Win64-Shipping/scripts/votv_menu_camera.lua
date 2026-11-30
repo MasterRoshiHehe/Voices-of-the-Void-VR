@@ -355,7 +355,7 @@ local function remove_dot()
 end
 
 -- The visible menu-type widget to host the dot: ui_menu_C in the main menu, ui_disclaimer_C on the warning screen.
--- Gameplay: ui_FreeLayoutInventory_C (player/container inventory) while visible: the OS cursor isn't in UEVR's UI layer.
+-- Gameplay: ui_FreeLayoutInventory_C (player/container inventory) or the pause menu (ui_menu_C) while visible: the OS cursor isn't in UEVR's UI layer.
 -- Performance (2026-11-30): in gameplay this ran every second and walked every UserWidget in memory (with a
 -- full-name string per widget). Gameplay now remembers the inventory widget it found and only checks that one;
 -- a full walk happens in the main menu, or at most every perf_host_rescan_s seconds while none is known.
@@ -380,23 +380,40 @@ local function find_host_scan()
     end
     return best
 end
+-- Gameplay hosts (live /Engine/Transient instances only; the class name must lead "<Class> <path>", templates under
+-- /Game/ don't count, e.g. uicomp_FLI_item_C ...ui_FreeLayoutInventory_C.WidgetTree.itemDragVisual, run 2026-11-30_20-50-10):
+-- the inventory, and the pause menu (pause fix 2026-11-30: mainGamemode creates pause_mainMenu = a ui_menu_C, AddToViewport(3),
+-- Collapsed; Esc shows it with bShowMouseCursor + SetInputMode_UIOnlyEx; run 2026-11-30_23-48-45 23:53:17 had no dot there).
+local GAMEPLAY_HOSTS = { "ui_FreeLayoutInventory_C", "ui_menu_C" }
 local function find_host(in_menu_world, now_s)
-    if in_menu_world then return find_host_scan() end
-    if host_cache ~= nil and not UEVR_UObjectHook.exists(host_cache) then host_cache = nil end
-    if host_cache ~= nil then return visible_host(host_cache) and host_cache or nil end
+    if in_menu_world then host_cache = nil; return find_host_scan() end
+    if host_cache ~= nil then
+        local alive = {}
+        for _, w in ipairs(host_cache) do if UEVR_UObjectHook.exists(w) then alive[#alive + 1] = w end end
+        host_cache = alive
+        for _, w in ipairs(host_cache) do if visible_host(w) then return w end end
+        if #host_cache >= #GAMEPLAY_HOSTS then return nil end   -- every kind known: no walks
+    end
     if now_s - host_scan_t < perf_host_rescan_s then return nil end
     host_scan_t = now_s
-    -- remember the gameplay inventory widget even while it's hidden (one walk, then cheap checks)
+    -- remember the gameplay host widgets even while they're hidden (one walk per missing kind, then cheap checks)
     local ucls = try(function() return api:find_uobject("Class /Script/UMG.UserWidget") end, nil)
     if ucls == nil then return nil end
+    local found, have = {}, {}
     for _, w in ipairs(try(function() return UEVR_UObjectHook.get_objects_by_class(ucls, false) end, {}) or {}) do
-        if name_of(w):find("ui_FreeLayoutInventory_C", 1, true) then
-            host_cache = w
-            log("perf: umg dot host cached (" .. name_of(w) .. "); no more widget walks in gameplay while it exists")
-            break
+        local n = name_of(w)
+        for _, cls in ipairs(GAMEPLAY_HOSTS) do
+            if not have[cls] and n:find("^" .. cls .. " /Engine/Transient%.")
+                and (cls ~= "ui_menu_C" or try(function() return w:IsInViewport() end, false) == true) then   -- skip the main menu's old ui_menu_C
+                have[cls] = true
+                found[#found + 1] = w
+                log("perf: umg dot host cached (" .. n .. ")")
+            end
         end
     end
-    return host_cache ~= nil and visible_host(host_cache) and host_cache or nil
+    host_cache = found
+    for _, w in ipairs(host_cache) do if visible_host(w) then return w end end
+    return nil
 end
 
 local function attach_dot(host)
