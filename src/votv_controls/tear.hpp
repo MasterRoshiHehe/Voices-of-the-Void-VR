@@ -34,8 +34,8 @@ struct Out {
 // rate, so a short jerk does nothing (the Blade and Sorcery feel: it takes a second to give).
 class Tearer {
 public:
-    // t ms; id: held packet (nullptr = none); grip: second hand's grip; near: its palm within reach_cm; d: palm distance
-    Out step(double t, const void* id, bool grip, bool near, float d, const Settings& s) {
+    // t ms; id: held packet (nullptr = none); grip: second hand's grip; in_reach: its palm within reach_cm; d: palm distance
+    Out step(double t, const void* id, bool grip, bool in_reach, float d, const Settings& s) {
         Out o;
         const double dt = last_t_ < 0 ? 0 : std::clamp(t - last_t_, 0.0, 100.0);
         last_t_ = t;
@@ -47,7 +47,7 @@ public:
         if (!holding_) {
             const bool fresh = grip && !grip_was_;   // a new grip press, not a grip already held from elsewhere
             grip_was_ = grip;
-            if (!fresh || !near) return o;
+            if (!fresh || !in_reach) return o;   // not "near": windows.h #defines it
             holding_ = true; d0_ = d; acc_ = 0; o.event = "second hand took hold";
         }
         grip_was_ = grip;
