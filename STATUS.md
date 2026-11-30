@@ -80,6 +80,14 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-12-01 Claude (computer-mirror thread): "Aim at screens/seat" menu row + seated detection (fix/computer-mirrored-look), not run in game
+
+- User 2026-11-30 23:20: head turn mirrored at the MIDDLE main computer; black chair spins the wrong way, also when sitting and turning.
+- Evidence: the middle computer is `analogDScreenTest_C` (only its coordinates screen takes the view: Enter Interface "enter panel coordinates" + makeLookAt). The 2026-11-29 fix (game aim while the view is held) was active there in runs 18:22, 19:14, 23:48 ("computer view on ..., aim 0") and the user still saw it mirrored, so that fix is not proven to help. Walking is not mirrored (marks 20:51:39-51:51: HMD yaw -4.8/-6.4/-3.5, camera yaw +4.5/+6.5/+3.3, normal axis convention). Marks at the computer (2026-11-29 18:29:58-18:30:01) record only the game camera (HMD -70.8/+60.8/+58.4, camera -3.7/+15.2/-19.0), not the final eye view. No run sat down (no sitBox use since 19:54). Cause not proven.
+- Game code: mainPlayer.sit sets bUseControllerRotationYaw and lag.bUsePawnControlRotation false (260D/29DD); seated mouse-X turns `lag` (CF93/D1F8); makeLookAt sets control rotation (or Camera/lag world rotation when seated). prop_seat_C: torque (0,0,-1000) on moveLeft, (0,0,+1000) on moveRight (vanilla direction).
+- Change (one, for the A/B test): VR menu Turning and moving > "Aim at screens/seat" = `ctl_computer_aim` Game (0, default) / Head (1) / Off (2, or -1 in old files: normal aim). The same switch now also holds while `mainPlayer.sittingOn` is valid (any sitBox seat), logged "seated view on (sittingOn <class>: ...), aim N" / "seated view off". Seated does not set computer_view_ (grab/doors/typing unaffected). Offline tests PASS (mapper, settings_menu 352 rows, typing, head_pose, grab, notes, groundwork). DLL sha256 F180EB488E50.
+- Next: user test at the middle computer and in the black chair with two marks each (head left, head right) per setting, plus which way the chair turns on left stick left.
+
 ### 2026-11-30 Claude (shoulder-backpack thread): let go of a held object over a shoulder = into the backpack (not run in game)
 
 - User 2026-11-30: "if I put an object over either my shoulder, I will put them in my backpack".

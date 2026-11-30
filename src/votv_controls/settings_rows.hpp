@@ -397,6 +397,7 @@ inline void build_rows(Menu& m) {
     pct("turn", "Turn dead zone", "ctl_turn_deadzone", 0.2f, "How far the right stick must move before turning starts.");
     pct("turn", "Walk threshold", "ctl_move_threshold", 0.5f, "How far the left stick must move before you walk in that direction.");
     tog("turn", "Run latch", "ctl_run_latch", 1, "On: clicking the left stick keeps you running until you stop walking.");
+    choice("turn", "Aim at screens/seat", "ctl_computer_aim", 0, {"Game", "Head", "Off"}, "While the game holds your view on a computer screen or you sit in a chair. Game: the game steers the view (fix for mirrored turning). Head: your head aims. Off: same as everywhere else.");
     tog("turn", "Left handed", "ctl_left_handed", 0, "Swaps the controller sides (aim, use and turning on the left).");
     { Row& r = choice("turn", "Turn method", "ctl_turn_method", 0, {"Game", "UEVR"}, "Game: the game's own turning (default). UEVR: UEVR's view rotation."); r.dev = true; }
 
