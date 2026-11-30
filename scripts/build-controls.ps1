@@ -29,6 +29,8 @@ if (-not $NoTest) {
     if ($LASTEXITCODE -ne 0) { throw 'grab_test failed' }
     & (Join-Path $out 'notes_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'notes_test failed' }
+    & (Join-Path $out 'slide_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'slide_test failed' }
     & (Join-Path $out 'groundwork_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'groundwork_test failed' }
 }

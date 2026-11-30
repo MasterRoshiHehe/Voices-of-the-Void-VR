@@ -30,6 +30,7 @@
 #include "settings_rows.hpp"
 #include "grab_game.hpp"
 #include "door_game.hpp"
+#include "slide_game.hpp"
 #include "notes_game.hpp"
 #include "eat_game.hpp"
 #include "tear_game.hpp"
@@ -109,6 +110,8 @@ public:
         eat_.head_rot = grab_.head_rot;   // eye midpoint + yaw/pitch for the mouth point
         tear_.event = [this](const std::string& e) { event(e); };
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
+        slides_.event = [this](const std::string& e) { event(e); };
+        slides_.head = doors_.head;
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
             if (snap_turn_) API::VR::set_mod_value("VR_SnapTurn", !on);
@@ -176,6 +179,7 @@ public:
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
             grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
             doors_.release_all();
+            slides_.release_all();
             tear_.release(hands_, grab_.active_side(use_side));
             return;
         }
@@ -188,6 +192,8 @@ public:
         // computer view has the hands
         // hand on a swing door (door_game.hpp): pushes it, grip holds it; runs first so a grip on a door never
         // reaches hand pickup or the game's E
+        // red handle of a sliding base door + grip: the game opens it (slide_game.hpp); before hand pickup too
+        slides_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
         eat_.tick(t, grab_.active_side(use_side), menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
@@ -719,6 +725,7 @@ private:
     grabgame::GrabGlue grab_;
     std::string hands_cfg_;   // last logged either-hand / both-hands settings
     doorgame::DoorGlue doors_;
+    slidegame::SlideGlue slides_;
     notesgame::NoteGlue notes_;
     eatgame::EatGlue eat_;
     teargame::TearGlue tear_;
@@ -1006,6 +1013,20 @@ private:
             if (!d.on) doors_.release_all();
             log("doors (effective): on=%d touch=%.1fcm push=%.2f min=%.0f max=%.0fcm/s grip_pull=%d drag=%.1f/s break=%.0fcm locked_sound=%d haptic=%d heavy=%d log=%d",
                 d.on, d.touch_cm, d.push_k, d.min_speed, d.max_speed, d.grip_pull, d.drag_gain, d.drag_break_cm, d.open_locked_feedback, d.haptic, d.heavy, d.log);
+        }
+        {   // sliding base doors: red handle + grip (slide.hpp Settings)
+            auto& d = slides_.s;
+            d.on = num("slide_on", 1) != 0;
+            d.reach_cm = std::clamp(num("slide_reach_cm", d.reach_cm), 1.f, 30.f);
+            d.half_w_cm = std::clamp(num("slide_half_w_cm", d.half_w_cm), 2.f, 100.f);
+            d.low_cm = std::clamp(num("slide_low_cm", d.low_cm), 0.f, 250.f);
+            d.high_cm = std::clamp(num("slide_high_cm", d.high_cm), 0.f, 250.f);
+            d.haptic = num("slide_haptic", 0) != 0;
+            d.haptic_amp = std::clamp(num("slide_haptic_amp", d.haptic_amp), 0.f, 1.f);
+            d.log = num("slide_log", 1) != 0;
+            if (!d.on) slides_.release_all();
+            log("sliding doors (effective): on=%d reach=%.0fcm handle half width=%.0fcm height=%.0f..%.0fcm haptic=%d amp=%.2f log=%d",
+                d.on, d.reach_cm, d.half_w_cm, d.low_cm, d.high_cm, d.haptic, d.haptic_amp, d.log);
         }
         {   // world notes: held note's text on the paper (notes.hpp Settings)
             auto& n = notes_.s;
