@@ -28,6 +28,7 @@
 #include "head_pose.hpp"
 #include "settings_rows.hpp"
 #include "grab_game.hpp"
+#include "door_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -98,6 +99,8 @@ public:
             pitch = 0;
             return head_pose(h, yaw);
         };
+        doors_.event = [this](const std::string& e) { event(e); };
+        doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
             if (snap_turn_) API::VR::set_mod_value("VR_SnapTurn", !on);
@@ -161,6 +164,7 @@ public:
         if (!block.empty()) {
             if (block != blocked_) { mapper_.release_all(block); event("blocked: " + block); blocked_ = block; }
             grab_.tick(p, raw_buttons, t, use_side, true, true, hands_);   // finishes a tap, gives the grip back
+            doors_.release_all();
             return;
         }
         if (!blocked_.empty()) { event("unblocked (was " + blocked_ + ")"); blocked_.clear(); }
@@ -170,6 +174,9 @@ public:
         mask_grip_near_keypad(p);
         // hand pickup / pull (grab_game.hpp): no new pick-ups while the menu, typing, the menu pointer or a
         // computer view has the hands
+        // hand on a swing door (door_game.hpp): pushes it, grip holds it; runs first so a grip on a door never
+        // reaches hand pickup or the game's E
+        doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
         mapper_.update(p, t);
         smooth_turn(p, t);
@@ -687,6 +694,7 @@ private:
     fs::file_time_type user_mtime_{};
     handmesh::HandMeshes hands_;
     grabgame::GrabGlue grab_;
+    doorgame::DoorGlue doors_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -902,6 +910,25 @@ private:
                 auto pos = text.find("grab_handles=");
                 if (pos != std::string::npos) { pos += 13; g.handles = text.substr(pos, text.find('\n', pos) == std::string::npos ? std::string::npos : text.find('\n', pos) - pos); }
             }
+        }
+        {   // swing doors pushed by hand (door.hpp Settings)
+            auto& d = doors_.s;
+            d.on = num("door_on", 1) != 0;
+            d.touch_cm = std::clamp(num("door_touch_cm", d.touch_cm), 0.5f, 20.f);
+            d.push_k = std::clamp(num("door_push_k", d.push_k), 0.05f, 2.f);
+            d.min_speed = std::clamp(num("door_min_speed", d.min_speed), 0.f, 100.f);
+            d.max_speed = std::clamp(num("door_max_speed", d.max_speed), 50.f, 2000.f);
+            d.grip_pull = num("door_grip_pull", 1) != 0;
+            d.drag_gain = std::clamp(num("door_drag_gain", d.drag_gain), 1.f, 40.f);
+            d.drag_break_cm = std::clamp(num("door_break_cm", d.drag_break_cm), 5.f, 100.f);
+            d.open_locked_feedback = num("door_locked_sound", 1) != 0;
+            d.haptic = num("door_haptic", 0) != 0;
+            d.haptic_amp = std::clamp(num("door_haptic_amp", d.haptic_amp), 0.f, 1.f);
+            d.heavy = num("door_heavy", 1) != 0;
+            d.log = num("door_log", 1) != 0;
+            if (!d.on) doors_.release_all();
+            log("doors (effective): on=%d touch=%.1fcm push=%.2f min=%.0f max=%.0fcm/s grip_pull=%d drag=%.1f/s break=%.0fcm locked_sound=%d haptic=%d heavy=%d log=%d",
+                d.on, d.touch_cm, d.push_k, d.min_speed, d.max_speed, d.grip_pull, d.drag_gain, d.drag_break_cm, d.open_locked_feedback, d.haptic, d.heavy, d.log);
         }
         touch_on_ = num("touch_on", 1) != 0;
         touch_block_use_ = num("touch_block_use", 1) != 0;
