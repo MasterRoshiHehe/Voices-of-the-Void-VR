@@ -137,6 +137,18 @@ inline void build_rows(Menu& m) {
     num("hud", "Up / down", "uevr.UI_Y_Offset", 0, -2, 2, 0.02f, "%.2f m", "More moves the game HUD up, less down.");
     tog("hud", "Follow head", "uevr.UI_FollowView", 0, "On keeps the HUD in front of your face as you turn your head. Off leaves it where it is (comfort default).");
     tog("hud", "Pause menu stays put", "ctl_ui_still", 1, "On: the pause menu and inventory stay fixed in place while open. Off: they turn with your head (old way).");
+    num("hud", "Cursor sideways", "ptr_game_cursor_x", 0, -50, 50, 0.5f, "%.1f %%", "Pause menu and inventory only: more moves the cursor right of where you point, less left (percent of the screen width).");
+    num("hud", "Cursor up / down", "ptr_game_cursor_y", 0, -50, 50, 0.5f, "%.1f %%", "Pause menu and inventory only: more moves the cursor up from where you point, less down (percent of the screen height).");
+    link("hud", "Main menu screen", "mainmenu", "Where the main menu sits and its cursor, separate from the HUD.");
+
+    // ---- main menu (UEVR 2D screen): own placement + cursor offset (votv_controls check_main_menu_screen, votv_pointer)
+    page("mainmenu", "Main menu screen", "hud");
+    num("mainmenu", "Distance", "mm_ui_distance", 2, 0.5f, 6, 0.1f, "%.1f m", "How far away the main menu screen is. Shown next time the main menu is open (this menu can't open there).");
+    num("mainmenu", "Size", "mm_ui_size", 2, 0.5f, 6, 0.1f, "%.1f m", "How big the main menu screen is. Shown next time the main menu is open.");
+    num("mainmenu", "Sideways", "mm_ui_x", 0, -2, 2, 0.02f, "%.2f m", "More moves the main menu right, less left. Shown next time the main menu is open.");
+    num("mainmenu", "Up / down", "mm_ui_y", 0, -2, 2, 0.02f, "%.2f m", "More moves the main menu up, less down. Shown next time the main menu is open.");
+    num("mainmenu", "Cursor sideways", "ptr_menu_cursor_x", 0, -50, 50, 0.5f, "%.1f %%", "Main menu only: more moves the cursor right of where you point, less left (percent of the screen width).");
+    num("mainmenu", "Cursor up / down", "ptr_menu_cursor_y", 0, -50, 50, 0.5f, "%.1f %%", "Main menu only: more moves the cursor up from where you point, less down (percent of the screen height).");
 
     // ---- flashlight mod (votv_hands.lua)
     page("flash", "Flashlight", "main");
