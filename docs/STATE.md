@@ -1,4 +1,4 @@
-﻿# Feature state (one row per feature)
+# Feature state (one row per feature)
 
 | Feature | State | Where | Next |
 |---|---|---|---|
