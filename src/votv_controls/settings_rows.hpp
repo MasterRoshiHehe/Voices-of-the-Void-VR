@@ -283,6 +283,7 @@ inline void build_rows(Menu& m) {
     // ---- object actions (votv_hand_aim.lua use lock: keeps the look ray on the object while the game's E is held)
     page("objects", "Object actions", "main");
     tog("objects", "Hold on target", "hand_use_lock", 1, "On: while you hold grip on an object, the game keeps looking at it, so its action list (ATV: Sit / Upgrades) opens and letting go picks the lit entry. Off: the list follows your hand and can slip off.");
+    tog("objects", "Wake up where you fell", "hand_ragdoll_head", 1, "On: when you collapse (hunger, sleep, a hit), the game's look ray stays on your head, so getting back up puts you where your body lies. Off: it follows your hand, and getting up can drop you through the floor.");
 
     // ---- door push mod (door.hpp / door_game.hpp): swing doors (prop_swinger_C) moved by the hand
     page("doors", "Doors", "main");

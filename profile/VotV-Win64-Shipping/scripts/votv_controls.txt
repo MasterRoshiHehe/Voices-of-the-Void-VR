@@ -10,6 +10,7 @@ hand_marker_box=1
 debug_squares=0
 hand_hide_flat_marker=1
 hand_use_lock=1
+hand_ragdoll_head=1
 hand_arms=0
 hand_log_s=2
 ctl_snap_turn=0
