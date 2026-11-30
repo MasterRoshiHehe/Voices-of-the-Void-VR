@@ -80,6 +80,21 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-30 Claude (performance thread): per-frame cost cuts + frame-time log (feature/performance), not run in game
+
+- User 19:39: "some stutters here and there, but steady framerate in general". Data from run `logs\2026-11-30_19-35-25` (OpenXR/VD, 18m46s, one map load, no view-target change in gameplay):
+  - `GameplayStatics.GetPlayerCameraManager` Lua hook (votv_hand_aim.lua): median 5914 calls per 2 s (~3000/s, ~40 per frame), never quiet. Each call did ~10 engine calls (pawn, controller, 2 exists checks, hand location, camera manager location).
+  - Log volume 880 lines/min; votv_controls_probe.lua (diagnostics) wrote 6586 of 16506 lines, up to 8/s.
+  - votv_menu_camera.lua: in gameplay walked every UserWidget once a second (UMG dot host search); its camera/widget/UFunction probes also ran on any gameplay world/view-target change (only once in this run, so not this run's stutter).
+  - No frame-time source in the log: stutter cause not proven yet. Only real stalls seen: two load-time gaps (3.1 s, 1.4 s).
+  - Game settings: sg.* mostly 2 (Shadow 1, AA 1), 2048x1152, VSync off, FrameRateLimit 0; no shader/pipeline cache files in Saved (UE4.27 D3D11 compiles shaders on first sight: likely source of "here and there" hitches, to confirm with the new log). HAGS on.
+- Changes (all A/B switchable, Developer > Performance):
+  - votv_controls.dll: frame-time log (`perf_log`, default 1): every 30 s frames/mean/p50/p99/max/stutters and the plugin's own tick cost; one line per frame over `perf_hitch_ms` (30). Grep `perf:`.
+  - votv_hand_aim.lua: camera hook does its lookups once per frame (`hand_gpcm_cache`, default 1; 0 = old path).
+  - votv_menu_camera.lua: gameplay remembers the inventory widget instead of walking all widgets every second; camera/widget/UFunction probes only in the main menu unless `diag_probes=1`.
+  - votv_controls_probe.lua: off unless `diag_probes=1`.
+- Next: one test run; read `perf:` lines. If stutters remain with mod tick small, look at game side (shader compile on first sight of objects, UE GC every ~60 s, autosave) and UEVR/VD settings.
+
 ### 2026-11-30 Claude (body-offset thread): player body offset (feature/body-offset), not run in game
 - User: "the player body is way too far behind me". Checked mainPlayer.txt: Mesh (CharacterMesh0, parent pmPivot, child mesh_playerVisible = the OnlyOwnerSee body) gets rel X = VInterpTo(-25 - speed/25, speed 5), clamped 50 cm, every tick (ubergraph F257..F3A0).
 - New scripts\votv_body.lua: adds body_x/y/z cm to Mesh after each engine tick and restores the game's value before the next one (game interpolation untouched); skipped while isRagdoll. Default body_x=25 (cancels the standing pull-back). Menu: VR settings > Player body (body_on, body_x, body_y, body_z). settings_menu_test passes (239 rows).

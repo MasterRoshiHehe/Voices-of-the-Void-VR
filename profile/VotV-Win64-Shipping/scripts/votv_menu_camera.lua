@@ -315,6 +315,8 @@ end
 -- Switch: the pointer plugin sends "votv_ptr" Lua events with "umg_dot=0/1" (from scripts\votv_pointer.txt,
 -- re-read every second); default on while the flat menu is shown. Logged once per widget it attaches to.
 local umg_dot_enabled = true
+local clock_s = 0      -- seconds since load (engine tick deltas; UEVR Lua has no os lib guarantee)
+local diag_probes = 0   -- Developer > Gameplay probes (votv_controls.txt diag_probes), via the votv_cfg event
 local umg_dot_px = 14
 local dot = nil            -- { image=, slot=, host= } while attached
 local dot_fail_logged = {}
@@ -354,7 +356,16 @@ end
 
 -- The visible menu-type widget to host the dot: ui_menu_C in the main menu, ui_disclaimer_C on the warning screen.
 -- Gameplay: ui_FreeLayoutInventory_C (player/container inventory) while visible: the OS cursor isn't in UEVR's UI layer.
-local function find_host()
+-- Performance (2026-11-30): in gameplay this ran every second and walked every UserWidget in memory (with a
+-- full-name string per widget). Gameplay now remembers the inventory widget it found and only checks that one;
+-- a full walk happens in the main menu, or at most every perf_host_rescan_s seconds while none is known.
+local host_cache, host_scan_t = nil, -1e9
+local perf_host_rescan_s = 10
+local function visible_host(w)
+    return w ~= nil and UEVR_UObjectHook.exists(w) and try(function() return w:IsInViewport() end, false) == true
+        and try(function() return w:IsVisible() end, false) == true
+end
+local function find_host_scan()
     local ucls = try(function() return api:find_uobject("Class /Script/UMG.UserWidget") end, nil)
     if ucls == nil then return nil end
     local best = nil
@@ -368,6 +379,24 @@ local function find_host()
         end
     end
     return best
+end
+local function find_host(in_menu_world, now_s)
+    if in_menu_world then return find_host_scan() end
+    if host_cache ~= nil and not UEVR_UObjectHook.exists(host_cache) then host_cache = nil end
+    if host_cache ~= nil then return visible_host(host_cache) and host_cache or nil end
+    if now_s - host_scan_t < perf_host_rescan_s then return nil end
+    host_scan_t = now_s
+    -- remember the gameplay inventory widget even while it's hidden (one walk, then cheap checks)
+    local ucls = try(function() return api:find_uobject("Class /Script/UMG.UserWidget") end, nil)
+    if ucls == nil then return nil end
+    for _, w in ipairs(try(function() return UEVR_UObjectHook.get_objects_by_class(ucls, false) end, {}) or {}) do
+        if name_of(w):find("ui_FreeLayoutInventory_C", 1, true) then
+            host_cache = w
+            log("perf: umg dot host cached (" .. name_of(w) .. "); no more widget walks in gameplay while it exists")
+            break
+        end
+    end
+    return host_cache ~= nil and visible_host(host_cache) and host_cache or nil
 end
 
 local function attach_dot(host)
@@ -394,9 +423,9 @@ local function attach_dot(host)
 end
 
 -- Once a second (from tick): attach/detach to the visible menu widget.
-local function check_dot_host(flat_menu)
+local function check_dot_host(flat_menu, in_menu_world, now_s)
     if not (umg_dot_enabled and flat_menu) then remove_dot(); return end
-    local host = find_host()
+    local host = find_host(in_menu_world, now_s)
     if host == nil then remove_dot(); return end
     if dot ~= nil and dot.host ~= host then remove_dot() end
     if dot == nil then attach_dot(host) end
@@ -584,8 +613,13 @@ local function tick()
     local tname = name_of(target)
     if wname ~= last_world or tname ~= last_target then
         last_world, last_target = wname, tname
-        log("world " .. wname .. " | view target " .. tname)
-        if pc then
+        -- Performance (2026-11-30): the camera/widget/UFunction probes below walk every camera, every UserWidget and
+        -- (once per new widget class) every UFunction in memory, a long hitch. They were written for the main menu,
+        -- but also ran on every gameplay view-target change (computer, vehicle, bed ...). Now: main menu only,
+        -- unless Developer > Gameplay probes (diag_probes=1) is on.
+        local probe = wname:lower():find("/game/menu%.menu") ~= nil or diag_probes == 1
+        log("world " .. wname .. " | view target " .. tname .. (probe and "" or " (probes skipped: gameplay, diag_probes=0)"))
+        if pc and probe then
             log_cameras(pc)
             -- Cursor diagnosis: is the game asking for a (hardware) mouse cursor here?
             log("  cursor: bShowMouseCursor=" .. tostring(try(function() return pc.bShowMouseCursor end, "?")) ..
@@ -625,7 +659,7 @@ local function tick()
         twod_applied = want2d
         if want2d then pin_apply() else pin_restore() end
     end
-    check_dot_host(want2d or not menu_now)  -- gameplay: find_host only returns a visible inventory (pointer on the UI layer)
+    check_dot_host(want2d or not menu_now, menu_now, clock_s)  -- gameplay: find_host only returns a visible inventory (pointer on the UI layer)
     do
         local engine = try(function() return api:get_engine() end, nil)
         local world = try(function() return engine.GameViewport.World end, nil)
@@ -709,6 +743,11 @@ local ok_start, err_start = pcall(function()
         if not ok then log_error("post view", err) end
     end)
     uevr.sdk.callbacks.on_lua_event(function(name, data)
+        if name == "votv_cfg" then
+            local d = tonumber(tostring(data):match("diag_probes=(%d)"))
+            if d ~= nil and d ~= diag_probes then diag_probes = d; log("setting diag_probes=" .. d) end
+            return
+        end
         if name ~= "votv_ptr" then return end
         local v = tostring(data):match("umg_dot=(%d)")
         if v ~= nil then
@@ -721,6 +760,7 @@ local ok_start, err_start = pcall(function()
         if not okp then log_error("menu pin", errp) end
         local okm, errm = pcall(move_dot)
         if not okm then log_error("umg dot", errm) end
+        clock_s = clock_s + (delta or 0)
         local ok, err = pcall(function()
             acc = acc + (delta or 0)
             if acc < 1.0 then return end

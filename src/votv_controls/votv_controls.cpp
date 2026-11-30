@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <vector>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -116,6 +117,8 @@ public:
 
     void on_pre_engine_tick(API::UGameEngine*, float) override {
         const double t = now_ms();
+        perf_frame(t);
+        struct ModTime { VotvControls* p; double t0; ~ModTime() { p->perf_mod_ms(now_ms() - t0); } } mod_time{this, t};
         if (t - settings_check_t_ > 1000) { settings_check_t_ = t; load_settings(false); poll_driver_file(); }
 
         if (t - computer_check_t_ > 200) { computer_check_t_ = t; check_computer_view(); }
@@ -721,6 +724,39 @@ private:
     double drv_start_{0};
     std::string drv_id_;
 
+    // ---- performance log (2026-11-30, perf thread). Wall time between engine ticks = the game thread's frame
+    // time (the headset may still reproject). Every perf_window_s: frames, mean, p99, max, stutters over
+    // perf_hitch_ms, and this plugin's own tick cost; each stutter gets its own line (first 10 per window) so it
+    // can be lined up with marks and other log lines. perf_log=0 turns all of it off.
+    bool perf_log_{true};
+    float perf_hitch_ms_{30};
+    double perf_last_t_{0}, perf_win_t_{0}, perf_mod_sum_{0}, perf_mod_max_{0}, perf_last_mod_{0};
+    std::vector<float> perf_dt_;
+    int perf_hitches_{0}, perf_hitch_lines_{0};
+    void perf_mod_ms(double ms) {
+        perf_last_mod_ = ms; perf_mod_sum_ += ms; if (ms > perf_mod_max_) perf_mod_max_ = ms;
+    }
+    void perf_frame(double t) {
+        const double dt = perf_last_t_ > 0 ? t - perf_last_t_ : 0;
+        perf_last_t_ = t;
+        if (!perf_log_ || dt <= 0 || dt > 10000) { perf_win_t_ = t; perf_dt_.clear(); perf_mod_sum_ = perf_mod_max_ = 0; perf_hitches_ = perf_hitch_lines_ = 0; return; }
+        perf_dt_.push_back((float)dt);
+        if (dt > perf_hitch_ms_) {
+            ++perf_hitches_;
+            if (++perf_hitch_lines_ <= 10)
+                log("perf: stutter, frame took %.0f ms (threshold %.0f; previous frame's mod tick %.2f ms)", dt, perf_hitch_ms_, perf_last_mod_);
+        }
+        if (t - perf_win_t_ < 30000.0) return;
+        std::vector<float> v = perf_dt_;
+        std::sort(v.begin(), v.end());
+        double sum = 0; for (float x : v) sum += x;
+        const size_t n = v.size();
+        log("perf: last %.0f s, %zu frames, mean %.1f ms (%.0f fps), p50 %.1f, p99 %.1f, max %.0f ms, %d stutter(s) over %.0f ms; mod tick mean %.2f ms, max %.1f ms",
+            (t - perf_win_t_) / 1000.0, n, sum / n, 1000.0 * n / sum, v[n / 2], v[std::min(n - 1, n * 99 / 100)], v[n - 1],
+            perf_hitches_, perf_hitch_ms_, perf_mod_sum_ / n, perf_mod_max_);
+        perf_win_t_ = t; perf_dt_.clear(); perf_mod_sum_ = perf_mod_max_ = 0; perf_hitches_ = perf_hitch_lines_ = 0;
+    }
+
     template <typename... A> void log(const char* fmt, A... a) {
         std::string f = std::string("[votv-ctl] ") + fmt;
         API::get()->log_info(f.c_str(), a...);
@@ -885,6 +921,13 @@ private:
             }
         }
         touch_on_ = num("touch_on", 1) != 0;
+        {   // performance log: effective values (gated settings are logged, user file can override the defaults)
+            const bool pl = num("perf_log", 1) != 0; const float ph = std::clamp(num("perf_hitch_ms", 30), 15.f, 200.f);
+            if (first || pl != perf_log_ || ph != perf_hitch_ms_)
+                log("perf: frame-time log %s, stutter threshold %.0f ms; hand_gpcm_cache=%.0f diag_probes=%.0f (Developer > Performance)",
+                    pl ? "on" : "off", ph, num("hand_gpcm_cache", 1), num("diag_probes", 0));
+            perf_log_ = pl; perf_hitch_ms_ = ph;
+        }
         touch_block_use_ = num("touch_block_use", 1) != 0;
         touch_block_aim_ = num("touch_block_aim", 1) != 0;
         touch_block_cm_ = num("touch_block_cm", touch_block_cm_);

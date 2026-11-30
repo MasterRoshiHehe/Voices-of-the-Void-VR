@@ -74,16 +74,23 @@ end
 -- Stays idle (no reads, no log lines) until the controls plugin sends its first event, so runs without the
 -- plugin (other threads' tests) are unchanged.
 local active = false
+-- Performance (2026-11-30, run 19-35-25): this probe wrote 40% of all log lines (6586 of 16506, up to 8 a
+-- second while turning). Now it only runs with Developer > Performance > Gameplay probes (diag_probes=1).
+local enabled = false
 pcall(function()
     uevr.sdk.callbacks.on_lua_event(function(event_name, event_data)
-        if event_name == "votv_ctl" then
+        if event_name == "votv_cfg" then
+            local d = tostring(event_data):match("diag_probes=(%d)")
+            local on = d == "1"
+            if on ~= enabled then enabled = on; log("probe " .. (on and "on" or "off") .. " (diag_probes=" .. tostring(d or 0) .. ")") end
+        elseif event_name == "votv_ctl" then
             if not active then active = true; log("active (plugin event: " .. tostring(event_data) .. ")") end
         end
     end)
 end)
 
 uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
-    if not active then return end
+    if not active or not enabled then return end
     acc = acc + delta
     if acc < 0.05 then return end
     acc = 0
