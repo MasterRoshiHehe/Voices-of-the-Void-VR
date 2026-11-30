@@ -24,6 +24,9 @@ add_executable(door_test door_test.cpp)
 # World notes: page frame on a note mesh and word wrap (notes.hpp, no UEVR).
 add_executable(notes_test notes_test.cpp)
 
+# Eating: mouth point and bite timing (eat.hpp, no UEVR).
+add_executable(eat_test eat_test.cpp)
+
 # In-headset settings menu logic (no UEVR): rows/pages table, navigation, user override file.
 add_executable(settings_menu_test settings_menu_test.cpp)
 
