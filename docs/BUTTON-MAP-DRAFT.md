@@ -5,12 +5,13 @@ of `docs/VR-CONTROLS-PLAN.md` (PR #10, branch `claude/project-thread-0l7nwl`) *a
 every decision it depends on*. If the user picks differently, the rows marked with that decision change. Today's
 map stays CONTROLS.md §7 until the user approves a version of this.
 
-Assumed decisions (plan §5): 1C (props on the game's physics handle aimed at the hand, tools attached to the
-hand), 2C (hold-to-hold for props, toggle for tools, "always hold" setting), 3B (radial hold-E menu at the hand),
-4C (worn gadgets on fixed body spots, the rest as hotbar-slot holsters), 5C (right hand carries; left hand only
-off-hand tools for now), 6A+C (touch first, then the ray, Alyx pull beyond reach), 8B (laser for UI, fingertip in
-reach), 10B+C (hip from head and hands, height calibration), 11C (real crouch and button), 12C (trigger always
-works, gestures optional).
+Decisions (plan §5): user answered on 2026-11-30: 1C (props on the game's physics handle aimed at the hand,
+tools attached to the hand), 2C (squeeze to hold props, toggle for tools), 3B now / C later (radial hold-E menu at
+the hand, gestures later), 4A now / B later (every holster is a hotbar slot; own storage later), 8B, 10B (hip
+follows the body), 11C (real crouch and button), 13 (walls stop hands and objects). Still assumed, not decided:
+5C (right hand carries; left hand only off-hand tools), 6A+C (touch first, then the ray, Alyx pull beyond reach),
+12C (trigger always works, gestures optional; user will test). Rows marked 4C below change: with 4A the worn
+gadgets also become hotbar-slot holsters.
 
 Right-handed; left-handed mode mirrors every row (`ctl_left_handed`).
 
