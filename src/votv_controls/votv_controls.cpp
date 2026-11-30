@@ -30,6 +30,7 @@
 #include "settings_rows.hpp"
 #include "grab_game.hpp"
 #include "door_game.hpp"
+#include "notes_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -101,6 +102,7 @@ public:
             return head_pose(h, yaw);
         };
         doors_.event = [this](const std::string& e) { event(e); };
+        notes_.event = [this](const std::string& e) { event(e); };
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
@@ -149,6 +151,7 @@ public:
             const float dt = hand_t_ > 0 ? (float)std::clamp((t - hand_t_) / 1000.0, 0.0, 0.1) : 0.f;
             hand_t_ = t;
             typing_tick(t, p);
+            notes_.tick(t);   // held note: its page printed on the paper (notes_game.hpp)
             auto msg = hands_.tick(t, dt, p.buttons, p.lt, p.rt);
             if (!msg.empty()) event("hands: " + msg);
             send_tips(t);
@@ -698,6 +701,7 @@ private:
     handmesh::HandMeshes hands_;
     grabgame::GrabGlue grab_;
     doorgame::DoorGlue doors_;
+    notesgame::NoteGlue notes_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -970,6 +974,25 @@ private:
             if (!d.on) doors_.release_all();
             log("doors (effective): on=%d touch=%.1fcm push=%.2f min=%.0f max=%.0fcm/s grip_pull=%d drag=%.1f/s break=%.0fcm locked_sound=%d haptic=%d heavy=%d log=%d",
                 d.on, d.touch_cm, d.push_k, d.min_speed, d.max_speed, d.grip_pull, d.drag_gain, d.drag_break_cm, d.open_locked_feedback, d.haptic, d.heavy, d.log);
+        }
+        {   // world notes: held note's text on the paper (notes.hpp Settings)
+            auto& n = notes_.s;
+            n.on = num("notes_on", 1) != 0;
+            n.text_cm = std::clamp(num("notes_text_cm", 0.6f), 0.2f, 3.f);
+            n.min_text_cm = std::clamp(num("notes_min_cm", 0.3f), 0.1f, n.text_cm);
+            n.fit = num("notes_fit", 1) != 0;
+            n.margin = std::clamp(num("notes_margin", 0.08f), 0.f, 0.3f);
+            n.top = std::clamp(num("notes_top", 0.1f), 0.f, 0.5f);
+            n.turn = (int)num("notes_turn", 0) & 3;
+            n.mirror = num("notes_mirror", 0) != 0;
+            n.flip = num("notes_flip", 0) != 0;
+            n.lift_cm = std::clamp(num("notes_lift_cm", 0.05f), 0.f, 2.f);
+            n.ink = std::clamp(num("notes_ink", 0.08f), 0.f, 1.f);
+            n.log = num("notes_log", 1) != 0;
+            ++notes_.settings_stamp;
+            if (!n.on) notes_.release();
+            log("notes (effective): on=%d text=%.2fcm min=%.2fcm fit=%d margin=%.2f top=%.2f turn=%d mirror=%d flip=%d lift=%.2fcm ink=%.2f log=%d",
+                n.on, n.text_cm, n.min_text_cm, n.fit, n.margin, n.top, n.turn * 90, n.mirror, n.flip, n.lift_cm, n.ink, n.log);
         }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)
