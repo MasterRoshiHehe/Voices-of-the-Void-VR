@@ -31,6 +31,7 @@
 #include "grab_game.hpp"
 #include "door_game.hpp"
 #include "notes_game.hpp"
+#include "eat_game.hpp"
 
 using namespace uevr;
 namespace fs = std::filesystem;
@@ -103,6 +104,8 @@ public:
         };
         doors_.event = [this](const std::string& e) { event(e); };
         notes_.event = [this](const std::string& e) { event(e); };
+        eat_.event = [this](const std::string& e) { event(e); };
+        eat_.head_rot = grab_.head_rot;   // eye midpoint + yaw/pitch for the mouth point
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         mapper_.sink.layer_changed = [this](bool on) {
             layer_on_ = on;
@@ -184,6 +187,7 @@ public:
         // reaches hand pickup or the game's E
         doors_.tick(p, raw_buttons, t, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, hands_);
         grab_.tick(p, raw_buttons, t, use_side, menu_.is_open() || hands_.typing || pointer_on_ || computer_view_, false, hands_);
+        eat_.tick(t, use_side, menu_.is_open() || hands_.typing);   // food held at the mouth: the game's Use = a bite (eat_game.hpp)
         mapper_.update(p, t);
         smooth_turn(p, t);
     }
@@ -710,6 +714,7 @@ private:
     grabgame::GrabGlue grab_;
     doorgame::DoorGlue doors_;
     notesgame::NoteGlue notes_;
+    eatgame::EatGlue eat_;
     double hand_t_ = 0;
     fs::path dir_;
     std::ofstream trace_;
@@ -1005,6 +1010,24 @@ private:
             if (!n.on) notes_.release();
             log("notes (effective): on=%d text=%.2fcm min=%.2fcm fit=%d margin=%.2f top=%.2f turn=%d mirror=%d flip=%d lift=%.2fcm ink=%.2f log=%d",
                 n.on, n.text_cm, n.min_text_cm, n.fit, n.margin, n.top, n.turn * 90, n.mirror, n.flip, n.lift_cm, n.ink, n.log);
+        }
+        {   // eating: food held at the mouth (eat.hpp Settings)
+            auto& e = eat_.s;
+            e.on = num("eat_on", 1) != 0;
+            e.mouth_cm = std::clamp(num("eat_mouth_cm", 10), 2.f, 40.f);
+            e.fwd_cm = std::clamp(num("eat_fwd_cm", 6), -20.f, 30.f);
+            e.down_cm = std::clamp(num("eat_down_cm", 9), -10.f, 30.f);
+            e.hold_ms = std::clamp(num("eat_hold_ms", 300), 0.f, 3000.f);
+            e.bite_ms = std::clamp(num("eat_bite_ms", 1000), 200.f, 5000.f);
+            e.haptic = num("eat_haptic", 0) != 0;
+            e.haptic_amp = std::clamp(num("eat_haptic_amp", 0.3f), 0.f, 1.f);
+            e.log = num("eat_log", 1) != 0;
+            {   // eat_foods=class,class (text, not a menu row)
+                auto pos = text.find("eat_foods=");
+                if (pos != std::string::npos) { pos += 10; auto end = text.find('\n', pos); e.foods = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
+            }
+            log("eat (effective): on=%d mouth=%.0fcm point=%.0fcm forward %.0fcm down hold=%.0fms bite=%.0fms haptic=%d log=%d foods=%s",
+                e.on, e.mouth_cm, e.fwd_cm, e.down_cm, e.hold_ms, e.bite_ms, e.haptic, e.log, e.foods.c_str());
         }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)

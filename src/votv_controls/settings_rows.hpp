@@ -48,6 +48,7 @@ inline void build_rows(Menu& m) {
     link("main", "Finger touch", "touch", "Finger touch mod: pressing keypad buttons with your fingertip.");
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
+    link("main", "Eating", "eat", "Eating mod: hold food to your mouth to take a bite.");
     link("main", "Notes", "notes", "World notes mod: a note's text printed on the paper you hold, no reading menu needed.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "Typing hands", "typing", "Typing hands mod: put the controllers down at a computer and the hands type on its keyboard.");
@@ -300,6 +301,18 @@ inline void build_rows(Menu& m) {
     num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
     num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
     num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+
+    // ---- eating mod (eat.hpp / eat_game.hpp): food held at the mouth = the game's Use (a bite)
+    page("eat", "Eating", "main");
+    tog("eat", "Eat at the mouth", "eat_on", 1, "On: hold food in your hand and bring it to your mouth: you take a bite (the game's own eating, same as Use). Off: eat the flat way.");
+    num("eat", "Mouth reach", "eat_mouth_cm", 10, 2, 40, 1, "%.0f cm", "How close the food must come to your mouth. More: bites start further from the face.");
+    num("eat", "Mouth forward", "eat_fwd_cm", 6, -20, 30, 1, "%.0f cm", "Where your mouth is: this far in front of your eyes.");
+    num("eat", "Mouth down", "eat_down_cm", 9, -10, 30, 1, "%.0f cm", "Where your mouth is: this far below your eyes.");
+    num("eat", "Wait before bite", "eat_hold_ms", 300, 0, 3000, 50, "%.0f ms", "How long the food must stay at your mouth before the first bite, so passing it by your face does nothing.");
+    num("eat", "Time between bites", "eat_bite_ms", 1000, 200, 5000, 100, "%.0f ms", "Keep the food at your mouth and you take another bite this often.");
+    tog("eat", "Vibrate", "eat_haptic", 0, "A short buzz in the hand on each bite.");
+    pct("eat", "Vibration strength", "eat_haptic_amp", 0.3f, "Strength of the bite buzz.");
+    { Row& r = tog("eat", "Log eating", "eat_log", 1, "Writes each bite and the hunger before and after to the log (for bug reports)."); r.dev = true; }
 
     // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper
     page("notes", "Notes", "main");

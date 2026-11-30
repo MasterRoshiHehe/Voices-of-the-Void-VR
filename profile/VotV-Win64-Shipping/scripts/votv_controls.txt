@@ -177,6 +177,17 @@ door_heavy=1
 door_haptic=0
 door_haptic_amp=0.25
 door_log=1
+# Eating (eat_game.hpp): food held at the mouth = a bite (the game's Use). Menu: VR settings > Eating.
+eat_on=1
+eat_mouth_cm=10
+eat_fwd_cm=6
+eat_down_cm=9
+eat_hold_ms=300
+eat_bite_ms=1000
+eat_haptic=0
+eat_haptic_amp=0.3
+eat_log=1
+eat_foods=prop_food_C,prop_cannedFood_C,prop_snack_C,prop_pizza_C,prop_popcorn_C,prop_jar_honey_C,prop_arirGamerYogur_C
 # World notes (notes_game.hpp): the held note's page printed on its paper. Menu: VR settings > Notes.
 notes_on=1
 notes_text_cm=0.6
