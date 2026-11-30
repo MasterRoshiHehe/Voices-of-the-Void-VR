@@ -18,6 +18,9 @@ add_executable(typing_test typing_test.cpp)
 # Hand pickup + Alyx pull state machine and math (grab.hpp, no UEVR).
 add_executable(grab_test grab_test.cpp)
 
+# Swing doors pushed by hand: impulse math (door.hpp, no UEVR).
+add_executable(door_test door_test.cpp)
+
 # In-headset settings menu logic (no UEVR): rows/pages table, navigation, user override file.
 add_executable(settings_menu_test settings_menu_test.cpp)
 
