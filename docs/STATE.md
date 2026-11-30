@@ -17,7 +17,7 @@ and the branch list on 2026-11-30 (groundwork thread).
 | Debug marks | merged (marks-files, marks-vrframe*); mark-system unmerged | in dev | 2026-11-27 | Mark test waiting on the user |
 | Esc menu / HUD resolution | merged (esc-menu-hud) | in dev | 2026-11-29 | vr_ui_res off (freeze fix) |
 | Inventory pointer (laser on UEVR's UI layer) | merged (inventory-pointer) | in dev, not run in game | 2026-11-29 | |
-| Computer view head yaw mirror | merged (computer-view-mirror) | in dev, not run in game | 2026-11-29 | |
+| Computer view / seat head yaw mirror | fix/computer-mirrored-look | PR into dev, awaiting headset A/B | 2026-12-01 | Menu Turning and moving > Aim at screens/seat (Game/Head/Off), also while seated. 2026-11-29 game-aim fix did not stop the mirror at the middle computer; cause unproven |
 | Typing hands (real keyboard at the in-game PC) | merged (typing-*) | in dev | 2026-11-29 | Controller movement no longer ends typing (run 20:07) |
 | Hand pickup + Alyx pull, grip spots | merged (hand-pickup) | in dev, not run in game | 2026-11-29 | grab_test |
 | Player body offset | merged (body-offset) | in dev, not run in game | 2026-11-30 | |

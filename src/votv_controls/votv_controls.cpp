@@ -744,7 +744,7 @@ private:
     double lock_scan_t_{-1e9};
     int aim_method_{-1};
     int computer_aim_{0};
-    bool computer_view_{false};
+    bool computer_view_{false}, seated_view_{false};
     bool cursor_screen_{false};   // votv_pointer active on UEVR's UI layer (pause menu, inventory) in stereo
     bool mm_screen_{false};       // UEVR 2D screen (main menu) on: main-menu screen placement applied
     std::map<std::string, std::string> mm_saved_;   // UEVR UI_* values (HUD placement) saved while the main-menu placement is on
@@ -1074,11 +1074,35 @@ private:
                 now = ai != nullptr && *ai != nullptr && API::UObjectHook::exists(*ai) && pawn->get_bool_property(L"isLookAt");
             }
         } catch (...) { now = false; }
+        // Seated (mainPlayer.sit, sitBox_C): the game turns off bUseControllerRotationYaw and lag.bUsePawnControlRotation,
+        // so the camera no longer follows the control rotation UEVR's head aim writes (mainPlayer.txt 260D/29DD).
+        // Same aim switch as the screens; kept separate from computer_view_, which also blocks grab/doors/typing.
+        std::string seat;
+        try {
+            if (auto* pawn = API::get()->get_local_pawn(0)) {
+                auto* so = pawn->get_property_data<API::UObject*>(L"sittingOn");
+                if (so != nullptr && *so != nullptr && API::UObjectHook::exists(*so) && (*so)->get_class() != nullptr) {
+                    std::wstring w = (*so)->get_class()->get_fname()->to_string();
+                    seat.assign(w.begin(), w.end());
+                }
+            }
+        } catch (...) { seat.clear(); }
+        if (!seat.empty() != seated_view_) {
+            seated_view_ = !seat.empty();
+            uevr_check_t_ = 0;
+            event(seated_view_ ? "seated view on (sittingOn " + seat + ": the game, not the head aim, turns the camera), aim " + std::to_string(view_aim())
+                               : "seated view off, aim " + std::to_string(view_aim()));
+        }
         if (now == computer_view_) return;
         computer_view_ = now;
         uevr_check_t_ = 0;  // apply the aim change on this tick
-        event(std::string("computer view ") + (now ? "on (activeInterface + isLookAt)" : "off") + ", aim " +
-              std::to_string(now && computer_aim_ >= 0 ? computer_aim_ : aim_method_));
+        event(std::string("computer view ") + (now ? "on (activeInterface + isLookAt)" : "off") + ", aim " + std::to_string(view_aim()));
+    }
+
+    // ctl_computer_aim (VR menu "Aim at screens/seat"): 0 Game, 1 Head, 2 Off (leave ctl_aim_method); -1 = Off (old files).
+    int view_aim() const {
+        const bool held = computer_view_ || seated_view_;
+        return (held && (computer_aim_ == 0 || computer_aim_ == 1)) ? computer_aim_ : aim_method_;
     }
 
     // Pause menu / inventory (votv_pointer active outside the 2D main menu). Cause of "the pause menu moves with my head"
@@ -1142,7 +1166,7 @@ private:
         try { twod = API::VR::get_mod_value<bool>("VR_2DScreenMode"); } catch (...) {}
         if (twod) return;
         if (!uevr_applied_) { uevr_applied_ = true; apply_uevr_keys(""); }
-        int aim = (computer_view_ && computer_aim_ >= 0 && computer_aim_ <= 5) ? computer_aim_ : aim_method_;
+        int aim = view_aim();
         if (cursor_screen_ && ui_still_) aim = 0;
         const std::string want_aim = std::to_string(aim);
         const bool want_snap = snap_turn_ && !layer_on_;
