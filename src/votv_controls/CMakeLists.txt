@@ -27,6 +27,9 @@ add_executable(notes_test notes_test.cpp)
 # Eating: mouth point and bite timing (eat.hpp, no UEVR).
 add_executable(eat_test eat_test.cpp)
 
+# Tearing packets: stretch and tear timing (tear.hpp, no UEVR).
+add_executable(tear_test tear_test.cpp)
+
 # In-headset settings menu logic (no UEVR): rows/pages table, navigation, user override file.
 add_executable(settings_menu_test settings_menu_test.cpp)
 

@@ -1,0 +1,150 @@
+// VOTV VR: tearing open packets with both hands, game side (UEVR calls). Logic: tear.hpp.
+//
+// How the game opens them (dumps, 2026-11-30): prop_food_mre_C (subclasses prop_food_mrePoison_*/mreInfested_*)
+// and prop_medkit_pack_C are prop_C with getActionOptions = [Use] (enum_interactionActions 4). Their
+// actionOptionIndex(player, hit, action, lookAtComponent) with action Use runs spawn(): each content entry rolls its
+// weight, is spawned (BeginDeferredActorSpawnFromClass + FinishSpawningActor) at the packet's transform plus a random
+// point in a 9x10x3 cm box (they fall to the floor), then plays mreopen_Cue at the bounds' origin and K2_DestroyActor.
+// VR: one hand carries the packet (the game's carry, grabbing_actor, hand pickup), the other hand grips it within
+// tear_reach_cm. Pulling the hands tear_pull_cm further apart and holding it there tear_hold_ms makes the same
+// actionOptionIndex(Use) call. While it resists, the packet stretches along the pull (SetWorldScale3D, restored
+// before the tear) and both hands buzz harder. The game does not let go of a carried prop it destroys, so the hand
+// drops it first (mainPlayer_C.dropGrabObject, as eat_game.hpp does).
+#pragma once
+#include <cmath>
+#include <functional>
+#include <string>
+
+#include "grab_game.hpp"
+#include "hand_mesh.hpp"
+#include "tear.hpp"
+#include "uevr/API.hpp"
+
+namespace teargame {
+using namespace uevr;
+using grabgame::Call;
+using grabgame::alive;
+using V3 = handmesh::V3;
+
+class TearGlue {
+public:
+    tear::Settings s;
+    std::function<void(const std::string&)> event;
+
+    // p: pad before the key mapper (the second hand's grip is taken out while it holds the packet). raw: physical.
+    void tick(votv::PadState& p, uint16_t raw, double t, int use_side, bool blocked, handmesh::HandMeshes& hands) {
+        const int off = use_side ? 0 : 1;
+        const uint16_t off_bit = use_side ? votv::PAD_LSHOULDER : votv::PAD_RSHOULDER;
+        API::UObject* pawn = s.on && !blocked ? API::get()->get_local_pawn(0) : nullptr;
+        API::UObject* item = pawn ? obj(pawn, L"grabbing_actor") : nullptr;
+        API::UObject* comp = pawn ? obj(pawn, L"grabbing_component") : nullptr;
+        const bool ok = alive(item) && alive(comp) && tearable(item);
+        if (!ok) item = comp = nullptr;
+        if (comp != comp_) { restore(); comp_ = comp; }
+
+        V3 a, b, fx, fy, fz;
+        const bool have = ok && hands.palm_world(use_side, a, fx, fy, fz) && hands.palm_world(off, b, fx, fy, fz);
+        const bool grip = (raw & off_bit) != 0;
+        float near_d = 1e9f, d = 0;
+        if (have) {
+            V3 o, e; float r = 0;
+            Call c(ksl(), L"GetComponentBounds");
+            if (c.ok() && c.set(L"Component", comp) && c.run() && c.get(L"Origin", o) && c.get(L"BoxExtent", e) && c.get(L"SphereRadius", r))
+                near_d = grab::box_dist({b.x, b.y, b.z}, {o.x, o.y, o.z}, {e.x, e.y, e.z});
+            const V3 ab = b - a;
+            d = std::sqrt(ab.dot(ab));
+        }
+        const tear::Out o = m_.step(t, have ? item : nullptr, grip, near_d <= s.reach_cm, d, s);
+        if (o.event && s.log && event) {
+            char m[300];
+            snprintf(m, sizeof m, "tear: %s: %s (hands %.0f cm apart, %.0f cm at the start, pull %.0f cm for %.0f ms to tear; free palm %.0f cm from it)",
+                     name(item).c_str(), o.event, d, m_.start_cm(), s.pull_cm, s.hold_ms, near_d);
+            event(m);
+        }
+        if (o.hold) {
+            p.buttons &= ~off_bit;   // this grip is holding the packet, not the game's grip layer
+            float curl[5] = {0.85f, 0.85f, 0.85f, 0.85f, 0.7f};
+            curl[0] = 0.7f;
+            hands.set_override(off, true, curl);
+            held_ = true;
+            stretch(a, b, o.stretch);
+            if (s.haptic && o.stretch > 0.05f && t - buzz_t_ >= 90) { buzz_t_ = t; buzz(use_side, s.haptic_amp * o.stretch * 0.6f); buzz(off, s.haptic_amp * o.stretch * 0.6f); }
+        } else if (held_) { held_ = false; hands.set_override(off, false, nullptr); restore(); }
+        if (o.tear) { held_ = false; hands.set_override(off, false, nullptr); restore(); rip(pawn, item, comp, use_side, off, d); }
+    }
+
+    void release(handmesh::HandMeshes& hands, int use_side) {
+        if (held_) hands.set_override(use_side ? 0 : 1, false, nullptr);
+        held_ = false; restore(); m_.reset();
+    }
+
+private:
+    tear::Tearer m_;
+    API::UObject* ksl_ = nullptr;
+    API::UObject* comp_ = nullptr;   // carried component the scale belongs to
+    bool held_ = false, scaled_ = false;
+    V3 base_{1, 1, 1};               // its world scale before stretching
+    double buzz_t_ = -1e9;
+
+    static API::UObject* obj(API::UObject* o, const wchar_t* n) { auto** q = o->get_property_data<API::UObject*>(n); return q ? *q : nullptr; }
+    static std::string name(API::UObject* o) {
+        if (!alive(o)) return "?";
+        std::wstring w = o->get_fname()->to_string();
+        return std::string(w.begin(), w.end());
+    }
+    API::UObject* ksl() {
+        if (ksl_ == nullptr) {
+            auto* cls = API::get()->find_uobject<API::UClass>(L"Class /Script/Engine.KismetSystemLibrary");
+            if (cls != nullptr) ksl_ = cls->get_class_default_object();
+        }
+        return ksl_;
+    }
+    bool tearable(API::UObject* a) const {
+        for (API::UStruct* c = a->get_class(); c != nullptr; c = c->get_super()) {
+            std::wstring w = c->get_fname()->to_string();
+            if (grab::in_list(s.items, std::string(w.begin(), w.end()))) return true;
+        }
+        return false;
+    }
+    static bool vec(API::UObject* c, const wchar_t* fn, V3& v) { Call k(c, fn); return k.ok() && k.run() && k.get(L"ReturnValue", v); }
+    // Longer along the component axis closest to the line between the hands, a bit thinner across it.
+    void stretch(V3 a, V3 b, float k) {
+        if (!alive(comp_)) return;
+        if (!scaled_) { if (!vec(comp_, L"GetComponentScale", base_)) return; scaled_ = true; }
+        V3 ab = b - a; const float l = std::sqrt(ab.dot(ab));
+        if (l < 1.f) return;
+        ab = ab * (1.f / l);
+        V3 ax[3];
+        if (!vec(comp_, L"GetForwardVector", ax[0]) || !vec(comp_, L"GetRightVector", ax[1]) || !vec(comp_, L"GetUpVector", ax[2])) return;
+        int best = 0; float bd = -1;
+        for (int i = 0; i < 3; ++i) { const float q = std::fabs(ax[i].dot(ab)); if (q > bd) { bd = q; best = i; } }
+        const float g = s.stretch * k;
+        float f[3] = {1 - g * 0.3f, 1 - g * 0.3f, 1 - g * 0.3f};
+        f[best] = 1 + g;
+        set_scale({base_.x * f[0], base_.y * f[1], base_.z * f[2]});
+    }
+    void set_scale(V3 v) { Call c(comp_, L"SetWorldScale3D"); if (c.ok() && c.set(L"NewScale", v)) c.run(); }
+    void restore() { if (scaled_ && alive(comp_)) set_scale(base_); scaled_ = false; }
+    void buzz(int side, float amp) {
+        auto src = side ? API::VR::get_right_joystick_source() : API::VR::get_left_joystick_source();
+        API::get()->param()->vr->trigger_haptic_vibration(0.f, 0.1f, 120.f, amp, src);
+    }
+    void rip(API::UObject* pawn, API::UObject* item, API::UObject* comp, int use_side, int off, float d) {
+        const std::string nm = name(item);
+        Call dg(pawn, L"dropGrabObject");   // the game keeps a destroyed carry; let go first
+        const bool dropped = dg.run();
+        Call c(item, L"actionOptionIndex");
+        const uint8_t use = 4;   // enum_interactionActions::Use
+        bool ok = c.ok() && c.set(L"player", pawn) && c.set(L"action", use) && c.set(L"lookAtComponent", comp);   // hit: zeroed
+        ok = ok && c.run();
+        if (s.haptic) { buzz(use_side, s.haptic_amp); buzz(off, s.haptic_amp); }
+        if (s.log && event) {
+            char b[300];
+            snprintf(b, sizeof b, "tear: %s ripped at %.0f cm apart; hand let go %s; the game's Use (open) call %s",
+                     nm.c_str(), d, dropped ? "first" : "FAILED (dropGrabObject not found)", ok ? "ran" : "was not found");
+            event(b);
+        }
+    }
+};
+
+}  // namespace teargame
