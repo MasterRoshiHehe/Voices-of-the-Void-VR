@@ -131,7 +131,8 @@ struct Settings {
     bool ui_screens = true;       // ptr_ui_screens: also active on gameplay cursor screens (inventory) on UEVR's UI layer
     bool ui_top_left = true;      // ptr_ui_top_left: game client drawn 1:1 into the UI target's top-left (0 = stretched)
     std::string ui_classes =      // ptr_ui_classes: comma list of widget class paths
-        "/Game/umg/test/ui_FreeLayoutInventory.ui_FreeLayoutInventory_C,/Game/umg/interfaces/ui_playerInventory.ui_playerInventory_C";
+        "/Game/umg/test/ui_FreeLayoutInventory.ui_FreeLayoutInventory_C,/Game/umg/interfaces/ui_playerInventory.ui_playerInventory_C,"
+        "/Game/umg/interfaces/ui_menu.ui_menu_C";   // pause menu = mainGamemode.pause_mainMenu (a ui_menu_C), 2026-11-30
     float smooth = 0.35f;         // ptr_smooth: low-pass factor per tick (1 = no smoothing)
     int deadzone_px = 1;          // ptr_deadzone_px: don't move the cursor for smaller changes
     double mouse_pause_ms = 500;  // ptr_mouse_pause_ms: pause after the real mouse moved
@@ -477,7 +478,8 @@ private:
         last_pt_ = {-100000, -100000};
     }
 
-    // Gameplay cursor screens (UEVR UI layer). ui_FreeLayoutInventory_C (player and container inventory) begin():
+    // Gameplay cursor screens (UEVR UI layer). Pause menu: ui_menu_C (mainGamemode.pause_mainMenu; ui_menu.txt shows it with
+    // bShowMouseCursor = true + SetInputMode_UIOnlyEx, resume() hides it). ui_FreeLayoutInventory_C (player and container inventory) begin():
     // SetVisibility(Visible) + PlayerController.bShowMouseCursor = true + SetInputMode_UIOnlyEx; end(): Collapsed,
     // false, GameOnly. Active only when the cursor is shown AND one listed widget is Visible / (Self)HitTestInvisible,
     // so normal play (mouse drives the camera) never gets cursor moves. Returns the class short name or "".
@@ -495,6 +497,11 @@ private:
                     if (w == nullptr || w->get_full_name().find(L"Default__") != std::wstring::npos) continue;
                     auto* vis = w->get_property_data<uint8_t>(L"Visibility");
                     if (vis != nullptr && (*vis == 0 || *vis == 3 || *vis == 4)) {
+                        // In the viewport too: the main menu's ui_menu_C can outlive the menu world (still Visible, not
+                        // on screen) and must not turn the pointer on at a computer (cursor shown there as well).
+                        struct { bool ReturnValue; } inv{false};
+                        w->call_function(L"IsInViewport", &inv);
+                        if (!inv.ReturnValue) continue;
                         auto dot = path.rfind(L'.');
                         auto shortname = path.substr(dot == std::wstring::npos ? 0 : dot + 1);
                         return std::string(shortname.begin(), shortname.end());
