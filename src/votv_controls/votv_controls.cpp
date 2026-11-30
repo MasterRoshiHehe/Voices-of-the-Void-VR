@@ -868,6 +868,7 @@ private:
             g.pull_cone_deg = std::clamp(num("pull_cone_deg", g.pull_cone_deg), 1.f, 45.f);
             g.pull_range_cm = std::clamp(num("pull_range_cm", g.pull_range_cm), 20.f, 1000.f);
             g.pull_hl = num("pull_highlight", 1) != 0;
+            g.pull_face_deg = std::clamp(num("pull_face_deg", g.pull_face_deg), 10.f, 90.f);
             grab_.log_probe = num("grab_log", 1) != 0;
             g.grip_spot = num("grab_grip", 1) != 0;
             {   // held object adjust (live)

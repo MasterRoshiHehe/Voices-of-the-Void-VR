@@ -291,6 +291,7 @@ inline void build_rows(Menu& m) {
     choice("grab_pull", "Aim with", "pull_palm", 1, {"Pointing", "Palm"}, "Palm: only the object your open palm faces can be pulled. Pointing: the object the controller points at (old way).");
     num("grab_pull", "Palm aim width", "pull_cone_deg", 12, 2, 40, 1, "%.0f deg", "How far off your palm's line an object may be and still be picked. More is easier to hit, less is more precise.");
     num("grab_pull", "Pull range", "pull_range_cm", 200, 50, 200, 10, "%.0f cm", "The farthest object you can pull. 200 cm is as far as the game itself lets you reach.");
+    num("grab_pull", "Palm facing out", "pull_face_deg", 60, 10, 90, 5, "%.0f deg", "How squarely your palm must face away from you before it aims. Less: only a clearly open palm aims, so normal pointing is never taken over.");
     tog("grab_pull", "Highlight target", "pull_highlight", 1, "On: the object your palm aims at gets the game's own square marker on the HUD, so you see what you'll pull.");
     num("grab_pull", "Flick speed", "pull_flick_dps", 300, 100, 1200, 25, "%.0f deg/s", "How fast you must turn your wrist to pull. Less pulls with a gentler flick.");
     num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");

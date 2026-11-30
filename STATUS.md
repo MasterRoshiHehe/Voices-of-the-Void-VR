@@ -735,3 +735,7 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 - Highlight: `votv_hl 1/0` Lua event; `votv_hand_aim.lua` shows the game's own HUD bracket (`ui_UI_C.canvas_lookatBounds`, sized by `calcSize` around lookAtActor) while on, hidden otherwise (as before). Switch `pull_highlight`. Untested: whether the flat-camera projection lines up with the object in the headset.
 - Debug squares (lookatBox wire box, fingertip touch boxes) shown only with `debug_squares=1` (Developer > Debug squares, default off).
 - grab_test passes (palm_score cases added). DLL build + in-game test pending.
+
+## 2026-11-30 palm pull fix (feature/palm-pull-fix)
+- Run 2026-11-30_19-14-29: every palm pull armed and flicked but "the game did not carry it" (lookAtActor went to none during the E tap); the idle lock was on for 100 % of look-ray calls (pcm-vs-hand ~90 deg), i.e. a palm candidate nearly always existed with the controller held normally.
+- Fix: the far lock ray now starts just in front of the prop on the palm side (like the near lock), not at the controller; the palm aims only while it faces away from the eyes (`pull_face_deg` 60, menu Pull far objects > Palm facing out).
