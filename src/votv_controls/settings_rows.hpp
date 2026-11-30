@@ -189,7 +189,7 @@ inline void build_rows(Menu& m) {
     num("touch", "Search range", "touch_range", 60, 10, 200, 5, "%.0f cm", "How close a keypad must be before touch looks for its keys.");
     tog("touch", "Block use at keypads", "touch_block_use", 1, "On: grip (E) with the fingertip at a keypad is kept from the game, so only the finger presses keys.");
     tog("touch", "Block aimed use", "touch_block_aim", 1, "On: pressing grip (E) while aiming at a keypad does nothing.");
-    tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys.");
+    tog("touch", "Fingertip dot", "touch_marker", 1, "Shows a small dot on the fingertip that presses keys (only with Developer > Debug squares on).");
     num("touch", "Dot size", "touch_marker_cm", 0.5f, 0.1f, 3, 0.1f, "%.1f cm", "Size of the fingertip dot.");
     tog("touch", "Vibrate on press", "touch_haptic", 0, "A short buzz when a key registers (off by default: haptics stay off unless you want them).");
 
@@ -268,7 +268,7 @@ inline void build_rows(Menu& m) {
     num("grab", "Reach", "grab_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your palm must be to an object for the grip to pick it up. More grabs from further away.");
     num("grab", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
     num("grab", "Size offset", "grab_size_k", 0.5f, 0, 2, 0.05f, "%.2f", "Bigger objects sit this much further out (times their size), so they don't sink into the hand.");
-    link("grab", "Pull far objects", "grab_pull", "Point at an object, hold grip and flick your wrist: it flies to your hand.");
+    link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Grab poses", "grab_pose", "How far the fingers close around small and big objects.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
@@ -287,7 +287,11 @@ inline void build_rows(Menu& m) {
     pct("grab_hold", "Finger curl", "grab_hand_curl", 0.8f, "With Hand pose 2: how far the fingers close around a held object. 100 % is a fist.");
 
     page("grab_pull", "Pull far objects", "grab");
-    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while pointing at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
+    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while your palm aims at a far object locks it; flick your wrist or pull your hand back and it flies to you. Keep gripping to catch it, let go to let it fly.");
+    choice("grab_pull", "Aim with", "pull_palm", 1, {"Pointing", "Palm"}, "Palm: only the object your open palm faces can be pulled. Pointing: the object the controller points at (old way).");
+    num("grab_pull", "Palm aim width", "pull_cone_deg", 12, 2, 40, 1, "%.0f deg", "How far off your palm's line an object may be and still be picked. More is easier to hit, less is more precise.");
+    num("grab_pull", "Pull range", "pull_range_cm", 200, 50, 200, 10, "%.0f cm", "The farthest object you can pull. 200 cm is as far as the game itself lets you reach.");
+    tog("grab_pull", "Highlight target", "pull_highlight", 1, "On: the object your palm aims at gets the game's own square marker on the HUD, so you see what you'll pull.");
     num("grab_pull", "Flick speed", "pull_flick_dps", 300, 100, 1200, 25, "%.0f deg/s", "How fast you must turn your wrist to pull. Less pulls with a gentler flick.");
     num("grab_pull", "Pull-back speed", "pull_flick_cms", 120, 40, 500, 10, "%.0f cm/s", "How fast you must move your hand towards you to pull. Less pulls with a slower tug.");
     num("grab_pull", "Lock delay", "pull_arm_ms", 120, 0, 1000, 10, "%.0f ms", "Hand movement this soon after the grip press is ignored, so the press itself can't pull.");
@@ -342,6 +346,7 @@ inline void build_rows(Menu& m) {
     act("dev", "Recentre view", kActRecentre, "Recentres the VR view (same as holding the menu button).");
     act("dev", "Reload settings files", kActReloadFiles, "Reads the shipped and your settings files again (after editing them by hand).");
     tog("dev", "Show developer rows", "vrmenu_dev", 0, "Shows extra rows meant for debugging (orange).");
+    tog("dev", "Debug squares", "debug_squares", 0, "On: shows the debug boxes on the fingertips and at the hand's aim point. Off hides them.");
     { Row& r = tog("dev", "Hand marker box", "hand_marker_box", 1, "Debug box at the hand aim point."); r.dev = true; }
     { Row& r = tog("dev", "Touch log", "touch_log", 1, "Writes finger touch events to the UEVR log."); r.dev = true; }
     { Row& r = num("dev", "Hand bounds", "hands_bounds", 20, 1, 100, 1, "%.0f", "Bounds scale of the hand meshes (keeps them from being culled per eye)."); r.dev = true; }

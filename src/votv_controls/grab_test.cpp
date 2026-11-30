@@ -209,6 +209,17 @@ int main() {
         CHECK(!in_list("prop_container_suitcase_C", "prop_container_suitcase"));
         CHECK(!in_list("", "x") && !in_list("a", ""));
     }
+    // palm aim: straight ahead counts, off to the side or behind doesn't, within reach is a hand pick-up
+    {
+        const V P{0, 0, 0}, n{1, 0, 0}, e{5, 5, 5};
+        CHECK(palm_score(P, n, {100, 0, 0}, e, 10, 200, 12) >= -0.01f);
+        CHECK(palm_score(P, n, {100, 60, 0}, e, 10, 200, 12) < -0.5f);      // 31 deg off
+        CHECK(palm_score(P, n, {-100, 0, 0}, e, 10, 200, 12) < -0.5f);      // behind the palm
+        CHECK(palm_score(P, n, {8, 0, 0}, e, 10, 200, 12) < -0.5f);         // within reach
+        CHECK(palm_score(P, n, {300, 0, 0}, e, 10, 200, 12) < -0.5f);       // beyond range
+        CHECK(palm_score(P, n, {100, 20, 0}, {5, 20, 20}, 10, 200, 12) > -0.5f);   // big object: its size widens the cone
+        CHECK(palm_score(P, n, {100, 5, 0}, e, 10, 200, 12) < palm_score(P, n, {100, 15, 0}, e, 10, 200, 12));
+    }
     if (fails) { std::printf("grab_test: %d failure(s)\n", fails); return 1; }
     std::printf("grab_test: all passed\n");
     return 0;

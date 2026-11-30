@@ -14,7 +14,10 @@
 //   near: grip pressed with the palm within grab_reach_cm of a loose physics prop -> look ray aimed at that prop
 //         (votv_aim event to votv_hand_aim.lua), E tapped, the game picks it up -> held in the hand until the grip
 //         is released (E tapped again = the game's drop; the prop keeps its velocity, so letting go mid-swing throws).
-//   far:  grip pressed while the hand ray points at a loose prop farther away -> it stays locked as the look target
+//   far:  (user 2026-11-30: "only ... when I point towards an item with my palm") the palm aims: a loose prop
+//         within pull_cone_deg of the palm's normal and pull_range_cm, out of reach, becomes the pull candidate;
+//         the game's look ray is locked on it so the game's own HUD bracket marks it (the game's trace also
+//         confirms nothing blocks it). Grip pressed with a candidate -> it stays locked as the look target
 //         (highlighted by the game's own marker); a wrist flick (fast turn) or a pull towards you -> E tapped, the
 //         game grabs it, grabLen shrinks over pull_s so it flies into the hand; still gripping = caught and held,
 //         grip released in flight = it keeps flying at you (grip again near it to catch).
@@ -148,6 +151,29 @@ inline bool in_list(const std::string& list, const std::string& name) {
     return false;
 }
 
+inline float mid_extent_raw(V ext) {
+    float a[3] = {std::fabs(ext.x), std::fabs(ext.y), std::fabs(ext.z)};
+    std::sort(a, a + 3);
+    return a[1];
+}
+
+// Palm aim (pull candidate): palm point P, unit palm normal n, prop bounds (origin, half extents). Returns the
+// score (0..1, share of the cone used, less = better) or -1 when it doesn't count: within reach (that is a hand
+// pick-up), beyond range, behind the palm, or outside the cone (widened by the prop's apparent size).
+inline float palm_score(V P, V n, V origin, V ext, float reach, float range, float cone_deg) {
+    const float d = box_dist(P, origin, ext);
+    if (d <= reach || d > range) return -1;
+    const V to = sub(origin, P);
+    const float l = len(to);
+    if (l < 1e-3f) return -1;
+    const float c = std::clamp(dot(to, n) / l, -1.f, 1.f);
+    if (c <= 0) return -1;
+    const float ang = std::acos(c) / kDeg;
+    const float sz = std::atan2(mid_extent_raw(ext), l) / kDeg;
+    if (ang > cone_deg + sz) return -1;
+    return ang / (cone_deg + sz);   // 0 = dead on the palm line, 1 = the cone's edge
+}
+
 inline float mid_extent(V ext) {
     float a[3] = {std::fabs(ext.x), std::fabs(ext.y), std::fabs(ext.z)};
     std::sort(a, a + 3);
@@ -180,6 +206,10 @@ struct Settings {
     float hand_curl = 0.8f;         // grab_hand_curl
     float handle_depth = 2;       // grab_handle_depth: bar centre below the top of the bounds (cm)
     bool far_carry = false;       // grab_far_carry: 1 = old far carry (the game's floating hold) when the pull is off
+    bool pull_palm = true;        // pull_palm: 1 = aim pulls with the palm, 0 = the controller's pointing ray (old)
+    float pull_cone_deg = 12;     // pull_cone_deg: how far off the palm's line an object may be
+    float pull_range_cm = 200;    // pull_range_cm: farthest pull (the game's own look reach is 200 cm, armLength)
+    bool pull_hl = true;          // pull_highlight: show the game's HUD bracket on the pull candidate
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp
 };

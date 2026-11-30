@@ -729,3 +729,9 @@ Kit Joe975/vr-modding-with-agents @ 07424c2 copied in (skills to .agents/ and .c
 ## 2026-11-29 menu defaults + held-flashlight rotation (feature/menu-defaults-flash-rot)
 - Adopted the user's menu values (run 2026-11-29_19-06-43 votv_controls_user.txt) as shipped defaults: hands_x/y/z 3/3/1.5, handsp_x -8, touch_point_curl 0.98, touch_point_thumb 0.72, flash_hold_x/y/z -11/-1.5/-0.5, flash_hold_beam 19, flash_holster_y -8, flash_blind_cone 12.
 - New keys flash_hold_pitch/yaw/roll (menu: Flashlight > Held flashlight), applied in votv_hands.lua light_on_hand on top of flash_hold_tilt; holster page gains yaw/roll rows. Menu open = left grip + B.
+
+## 2026-11-30 palm-aimed pull + game highlight + debug squares toggle (feature/palm-pull)
+- Pull now aims with the use hand's palm (hand mesh -Z): `grab::palm_score` picks the loose prop nearest the palm line within `pull_cone_deg` (12) and `pull_range_cm` (200, the game's look reach), out of `grab_reach_cm`; scanned 20x/s with the same overlap query/prop rules as the hand pick-up. While idle with a candidate the look ray is locked on it (`votv_aim hand ...`); a candidate counts only when the game's own trace confirms it (`lookAtActor` == candidate, so nothing blocks it). Far pulls from the pointing ray are off unless `pull_palm=0` (menu Hand pickup > Pull far objects > Aim with). Near grab unchanged.
+- Highlight: `votv_hl 1/0` Lua event; `votv_hand_aim.lua` shows the game's own HUD bracket (`ui_UI_C.canvas_lookatBounds`, sized by `calcSize` around lookAtActor) while on, hidden otherwise (as before). Switch `pull_highlight`. Untested: whether the flat-camera projection lines up with the object in the headset.
+- Debug squares (lookatBox wire box, fingertip touch boxes) shown only with `debug_squares=1` (Developer > Debug squares, default off).
+- grab_test passes (palm_score cases added). DLL build + in-game test pending.
