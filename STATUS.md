@@ -80,6 +80,11 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-11-30 Claude (groundwork thread): dormant groundwork, nothing wired in (feature/groundwork), not run in game
+- New, not included by votv_controls.cpp (build unchanged): `src/votv_controls/body.hpp` (body yaw from head, optional hands blend, height calibration, hip frame, holster zone pick with hysteresis; head-only mode = votv_hands.lua place_holster), `radial.hpp` (hold-E radial: direction -> option, for mainPlayer.setActionIndex), `gestures.hpp` (swing, dig, scrub, near-head). `groundwork_test` PASS (0 failures; mutation run caught 4), added to CMakeLists and build-controls.ps1. Other host tests still PASS.
+- `scripts/build-game-tables.py` (+ `--self-test` PASS) -> `dumps/derived/game_tables.json` (local, gitignored): 2651 props (class, category, mass/volume multipliers, heavy, canHold), 76 tools, 32 equipment slot rows, 44 equipment classes. Local bpdump got a `tables` mode. Rules in `docs/GAME-DATA-TABLES.md`: hotbar has 9 slots (hotbar_1..9), capacity is an item count 2 + jacket 8 + pants 6, overflow drops from the last slot.
+- `docs/BUTTON-MAP-DRAFT.md`: draft map assuming the plan's recommended decisions; not confirmed. `docs/STATE.md` filled in. Merged feature/tools-integration (docs/TOOLS.md) into this branch.
+
 ### 2026-11-30 Claude (body-offset thread): player body offset (feature/body-offset), not run in game
 - User: "the player body is way too far behind me". Checked mainPlayer.txt: Mesh (CharacterMesh0, parent pmPivot, child mesh_playerVisible = the OnlyOwnerSee body) gets rel X = VInterpTo(-25 - speed/25, speed 5), clamped 50 cm, every tick (ubergraph F257..F3A0).
 - New scripts\votv_body.lua: adds body_x/y/z cm to Mesh after each engine tick and restores the game's value before the next one (game interpolation untouched); skipped while isRagdoll. Default body_x=25 (cancels the standing pull-back). Menu: VR settings > Player body (body_on, body_x, body_y, body_z). settings_menu_test passes (239 rows).

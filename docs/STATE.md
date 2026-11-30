@@ -1,0 +1,29 @@
+# Feature state
+
+One row per feature thread. Update your row when the task ends. Details and evidence: `STATUS.md` (log, newest
+first). "Not run in game" = built and host-tested only. Rows dated before 2026-11-30 were filled in from STATUS.md
+and the branch list on 2026-11-30 (groundwork thread).
+
+| Feature | Branch | State | Updated | Notes |
+|---|---|---|---|---|
+| VR core: UEVR 1.05 + profile, OpenXR (VD) and SteamVR launchers | merged (repo-setup, runtime-compat) | in dev, played | 2026-11-27 | Playable on OpenXR; known OpenXR quit crash 0xc0000409 (crash ledger) |
+| Main menu flat 2D + laser pointer | merged (menu-laser*); vd-laser-menu unmerged | in dev | 2026-11-27 | Pointer clicks press menu buttons (run 02:13); `-LateInject` variant unmerged |
+| Motion controllers plugin (votv_controls.dll, button map CONTROLS.md §7) | merged (motion-controllers, controls-fix1..22) | in dev, played | 2026-11-27 | Buttons reach the game (run 01:40) |
+| Hand ray aim (look/use ray from the right hand) | merged | in dev | 2026-11-27 | votv_hand_aim.lua |
+| VR hands (PolyOne hands, skin, poses, finger touch) | merged (polyone-hands, hand-skin, hand-game-poses, finger-touch*) | in dev | 2026-11-29 | Skin not checked in headset |
+| Flashlight: holster, stick-click toggle, lit lens, glow | merged (flashlight-*) | in dev, holster confirmed | 2026-11-29 | Hands not lit by the beam: open issue |
+| In-headset settings menu (MOD MENU) | merged (vr-settings-menu-1..6) | in dev | 2026-11-29 | Panel side untested in headset |
+| Head pose | merged (head-pose) | in dev | 2026-11-29 | head_pose_test |
+| Debug marks | merged (marks-files, marks-vrframe*); mark-system unmerged | in dev | 2026-11-27 | Mark test waiting on the user |
+| Esc menu / HUD resolution | merged (esc-menu-hud) | in dev | 2026-11-29 | vr_ui_res off (freeze fix) |
+| Inventory pointer (laser on UEVR's UI layer) | merged (inventory-pointer) | in dev, not run in game | 2026-11-29 | |
+| Computer view head yaw mirror | merged (computer-view-mirror) | in dev, not run in game | 2026-11-29 | |
+| Typing hands (real keyboard at the in-game PC) | merged (typing-*) | in dev | 2026-11-29 | Controller movement no longer ends typing (run 20:07) |
+| Hand pickup + Alyx pull, grip spots | merged (hand-pickup) | in dev, not run in game | 2026-11-29 | grab_test |
+| Player body offset | merged (body-offset) | in dev, not run in game | 2026-11-30 | |
+| Game internals reference (dumps/) | merged (game-internals, internals-reference) | done | 2026-11-27 | Local only, gitignored |
+| Blender hand poses add-on | merged (blender-hand-poses) | in dev | 2026-11-29 | |
+| Graphics comfort | feature/vr-graphics-comfort | suspended by user | 2026-11-27 | unmerged |
+| VR controls plan (holsters, actions needing VR controls, 14 decisions) | claude/project-thread-0l7nwl | PR #10, decisions recorded | 2026-11-30 | docs/VR-CONTROLS-PLAN.md §5. User: 1C, 2C, 3B now/C later, 4A now/B later, 5B both hands carry, 6A+C touch wins then ray then pull, 7 pinned (user tests), 8B (C maybe later), 9 redo map once, 10B hip follows body, 11C, 13 walls stop hands and objects, 14C later. Open: 12 (user tests). Hotbar = 9 slots. |
+| Dev tools integration | feature/tools-integration | PR into dev | 2026-11-29 | docs/TOOLS.md; graphify soft hooks in .claude/settings.json; graphify-out/ gitignored. Open (need user OK): claude-mem has no `claude` CLI on PATH (observations not summarised) and keys memory per folder name, so each clone gets separate memory (fix: `CLAUDE_MEM_PROJECT_NAME_SOURCE=git-remote` in `~/.claude-mem/settings.json`). |
+| Overnight groundwork (dormant) | feature/groundwork | PR into dev, not merged | 2026-11-30 | Contains tools-integration. Not used by the plugin: body.hpp (hip/body yaw + holster zones), radial.hpp (hold-E radial), gestures.hpp (swing/dig/scrub/near-head); groundwork_test PASS. scripts/build-game-tables.py -> dumps/derived/game_tables.json (local). Docs: GAME-DATA-TABLES.md (hotbar = 9 slots, capacity = item count 2 + clothes), BUTTON-MAP-DRAFT.md (draft, needs user decisions). |
