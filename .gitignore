@@ -87,3 +87,7 @@ marks/
 hand-mesh/*.whl
 # graphify code graph: rebuilt per clone with `graphify update .` (docs/TOOLS.md)
 graphify-out/
+
+# scripts\ship.ps1 request file (written by threads, consumed by ship.ps1)
+ship-request.txt
+ship-request.last.txt
