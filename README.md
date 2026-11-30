@@ -40,9 +40,8 @@ The mod does not modify or replace any game files. The launcher seeds the UEVR p
 ## Launch
 
 1. Start your VR runtime and connect the headset (for Quest 3: start Virtual Desktop and connect).
-2. Double-click one of:
-   - `Play-VOTV-VR.bat`: OpenXR (default).
-   - `Play-VOTV-VR-SteamVR.bat`: SteamVR/OpenVR. UEVR starts SteamVR; the OpenXR default is restored afterwards.
+2. Double-click `Play-VOTV-VR.bat` (OpenXR, the default). For SteamVR/OpenVR, run it with
+   `-Runtime OpenVR`: UEVR starts SteamVR and the OpenXR default is restored afterwards.
 3. The launcher starts the game with `-d3d11`, waits for its window, injects UEVR and copies the
    logs to `logs\<timestamp>\` when the game exits.
 
