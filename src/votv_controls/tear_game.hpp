@@ -47,6 +47,8 @@ public:
 
     // p: pad before the key mapper (the second hand's grip is taken out while it holds the packet). raw: physical.
     void tick(votv::PadState& p, uint16_t raw, double t, int use_side, bool blocked, handmesh::HandMeshes& hands) {
+        if (alive(prev_) && t - prev_t0_ > kPreviewMs) stop_preview();   // menu preview: one short play only
+        prev_now_ = t;
         const int off = use_side ? 0 : 1;
         const uint16_t off_bit = use_side ? votv::PAD_LSHOULDER : votv::PAD_RSHOULDER;
         API::UObject* pawn = s.on && !blocked ? API::get()->get_local_pawn(0) : nullptr;
@@ -89,15 +91,22 @@ public:
     }
 
     // Menu buttons: hear the picked stretch sound (at full stretch) or the game's rip sound, as a flat 2D sound.
+    // scrape_bag and plastic_scrape are looping SoundWaves (bLooping in their .uasset), so a fire-and-forget
+    // PlaySound2D never ended (user 2026-12-01). SpawnSound2D gives the AudioComponent: the previous preview is
+    // stopped first and this one is stopped after kPreviewMs.
     void preview(bool rip_sound) {
+        stop_preview();
         API::UObject* pawn = API::get()->get_local_pawn(0);
         API::UObject* snd = rip_sound ? API::get()->find_uobject<API::UObject>(L"SoundCue /Game/audio/effects/mreopen_Cue.mreopen_Cue") : sound(s.sound);
         if (gps_ == nullptr) gps_ = cdo(L"Class /Script/Engine.GameplayStatics");
         bool ok = false;
         if (pawn != nullptr && snd != nullptr && gps_ != nullptr) {
-            Call c(gps_, L"PlaySound2D");
+            Call c(gps_, L"SpawnSound2D");
             const float vol = rip_sound ? 1.f : s.sound_vol, pitch = rip_sound ? 1.f : 1.2f;
-            ok = c.ok() && c.set(L"WorldContextObject", pawn) && c.set(L"Sound", snd) && c.set(L"VolumeMultiplier", vol) && c.set(L"PitchMultiplier", pitch) && c.run();
+            const bool yes = true;
+            ok = c.ok() && c.set(L"WorldContextObject", pawn) && c.set(L"Sound", snd) && c.set(L"VolumeMultiplier", vol) && c.set(L"PitchMultiplier", pitch)
+                && c.set(L"bAutoDestroy", yes) && c.run() && c.get(L"ReturnValue", prev_) && prev_ != nullptr;
+            prev_t0_ = prev_now_;
         }
         if (event) {
             char b[200];
@@ -109,7 +118,7 @@ public:
 
     void release(handmesh::HandMeshes& hands, int use_side) {
         if (held_) hands.set_override(use_side ? 0 : 1, false, nullptr);
-        held_ = false; restore(); quiet(); m_.reset();
+        held_ = false; restore(); quiet(); stop_preview(); m_.reset();
     }
 
 private:
@@ -119,6 +128,13 @@ private:
     bool held_ = false, scaled_ = false;
     V3 base_{1, 1, 1};               // its world scale before stretching
     double buzz_t_ = -1e9;
+    static constexpr double kPreviewMs = 1500;   // menu preview length (looping sounds are cut here)
+    API::UObject* prev_ = nullptr;               // AudioComponent of the menu preview
+    double prev_t0_ = 0, prev_now_ = 0;
+    void stop_preview() {
+        if (alive(prev_)) { Call c(prev_, L"Stop"); c.run(); }
+        prev_ = nullptr;
+    }
     API::UObject* snd_[kSoundCount] = {};   // loaded sound per kSounds entry
     bool snd_tried_[kSoundCount] = {};
     API::UObject* audio_ = nullptr;         // AudioComponent playing the strain on the packet
