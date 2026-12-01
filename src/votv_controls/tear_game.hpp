@@ -12,6 +12,7 @@
 // drops it first (mainPlayer_C.dropGrabObject, as eat_game.hpp does).
 #pragma once
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <string>
 
@@ -25,6 +26,19 @@ using namespace uevr;
 using grabgame::Call;
 using grabgame::alive;
 using V3 = handmesh::V3;
+
+// Strain sounds from the game's own files (dumps/assets/asset_index.tsv), picked with tear_sound 1..5. Played on the
+// packet while it is stretched, louder and higher with the stretch, restarted if it ends; the rip itself is the
+// game's mreopen_Cue, which the packet's Use already plays.
+inline const wchar_t* const kSounds[] = {
+    nullptr,
+    L"/Game/audio/effects/physics/scrape/scrape_bag.scrape_bag",               // 1 bag rubbing (plastic bag crinkle)
+    L"/Game/audio/effects/physics/scrape/plastic_scrape.plastic_scrape",       // 2 plastic scraping
+    L"/Game/audio/effects/physics/damage/damage_rubber_Cue.damage_rubber_Cue", // 3 rubber strain
+    L"/Game/audio/effects/notepadCrumple.notepadCrumple",                      // 4 paper crumple
+    L"/Game/audio/newsounds/effects/ductTapeTear_Cue.ductTapeTear_Cue",        // 5 duct tape pulled off
+};
+inline constexpr int kSoundCount = 6;
 
 class TearGlue {
 public:
@@ -68,14 +82,15 @@ public:
             hands.set_override(off, true, curl);
             held_ = true;
             stretch(a, b, o.stretch);
+            strain(o.stretch);
             if (s.haptic && o.stretch > 0.05f && t - buzz_t_ >= 90) { buzz_t_ = t; buzz(use_side, s.haptic_amp * o.stretch * 0.6f); buzz(off, s.haptic_amp * o.stretch * 0.6f); }
-        } else if (held_) { held_ = false; hands.set_override(off, false, nullptr); restore(); }
-        if (o.tear) { held_ = false; hands.set_override(off, false, nullptr); restore(); rip(pawn, item, comp, use_side, off, d); }
+        } else if (held_) { held_ = false; hands.set_override(off, false, nullptr); restore(); quiet(); }
+        if (o.tear) { held_ = false; hands.set_override(off, false, nullptr); restore(); quiet(); rip(pawn, item, comp, use_side, off, d); }
     }
 
     void release(handmesh::HandMeshes& hands, int use_side) {
         if (held_) hands.set_override(use_side ? 0 : 1, false, nullptr);
-        held_ = false; restore(); m_.reset();
+        held_ = false; restore(); quiet(); m_.reset();
     }
 
 private:
@@ -85,6 +100,60 @@ private:
     bool held_ = false, scaled_ = false;
     V3 base_{1, 1, 1};               // its world scale before stretching
     double buzz_t_ = -1e9;
+    API::UObject* snd_[kSoundCount] = {};   // loaded sound per kSounds entry
+    bool snd_tried_[kSoundCount] = {};
+    API::UObject* audio_ = nullptr;         // AudioComponent playing the strain on the packet
+    API::UObject* gps_ = nullptr;           // GameplayStatics default object
+
+    API::UObject* cdo(const wchar_t* cls) { auto* c = API::get()->find_uobject<API::UClass>(cls); return c ? c->get_class_default_object() : nullptr; }
+    // The game's sound asset: already loaded, else KismetSystemLibrary::LoadAsset_Blocking(soft reference to it).
+    API::UObject* sound(int i) {
+        if (i <= 0 || i >= kSoundCount) return nullptr;
+        if (snd_[i] != nullptr || snd_tried_[i]) return alive(snd_[i]) ? snd_[i] : nullptr;
+        snd_tried_[i] = true;
+        const std::wstring path = kSounds[i];
+        const std::wstring type = i == 3 || i == 5 ? L"SoundCue " : L"SoundWave ";
+        snd_[i] = API::get()->find_uobject<API::UObject>(type + path);
+        const char* how = "already loaded";
+        if (snd_[i] == nullptr) {
+            how = "loaded from the game files";
+            struct SoftPath { API::FName name; uint8_t sub[16]; } sp{};   // FSoftObjectPath: FName + empty FString
+            sp.name = API::FName(path);
+            struct SoftPtr { uint8_t b[40]; } ref{};                      // TSoftObjectPtr (weak ptr, tag, path)
+            Call c(ksl(), L"Conv_SoftObjPathToSoftObjRef");
+            Call l(ksl(), L"LoadAsset_Blocking");
+            if (c.ok() && l.ok() && c.set(L"SoftObjectPath", sp) && c.run() && c.get(L"ReturnValue", ref) && l.set(L"Asset", ref) && l.run())
+                l.get(L"ReturnValue", snd_[i]);
+            if (snd_[i] == nullptr) how = "NOT FOUND (no strain sound)";
+        }
+        if (s.log && event) { std::string p(path.begin(), path.end()); event("tear: strain sound " + std::to_string(i) + " " + p + ": " + how); }
+        return snd_[i];
+    }
+    void strain(float k) {
+        if (s.sound <= 0 || s.sound_vol <= 0 || !alive(comp_)) { quiet(); return; }
+        if (!alive(audio_)) {
+            audio_ = nullptr;
+            if (k < 0.05f) return;
+            API::UObject* snd = sound(s.sound);
+            if (gps_ == nullptr) gps_ = cdo(L"Class /Script/Engine.GameplayStatics");
+            if (snd == nullptr || gps_ == nullptr) return;
+            Call c(gps_, L"SpawnSoundAttached");
+            const bool yes = true; const float one = 1.f, vol = s.sound_vol * k;
+            if (c.ok() && c.set(L"Sound", snd) && c.set(L"AttachToComponent", comp_) && c.set(L"bStopWhenAttachedToDestroyed", yes)
+                && c.set(L"VolumeMultiplier", vol) && c.set(L"PitchMultiplier", one) && c.set(L"bAutoDestroy", yes) && c.run())
+                c.get(L"ReturnValue", audio_);
+            return;
+        }
+        { Call v(audio_, L"SetVolumeMultiplier"); const float x = s.sound_vol * k; if (v.ok() && v.set(L"NewVolumeMultiplier", x)) v.run(); }
+        { Call p(audio_, L"SetPitchMultiplier"); const float x = 0.85f + 0.35f * k; if (p.ok() && p.set(L"NewPitchMultiplier", x)) p.run(); }
+        bool playing = true;
+        { Call q(audio_, L"IsPlaying"); if (q.ok() && q.run()) q.get(L"ReturnValue", playing); }
+        if (!playing && k >= 0.05f) { Call r(audio_, L"Play"); const float st = 0.f; if (r.ok() && r.set(L"StartTime", st)) r.run(); }
+    }
+    void quiet() {
+        if (alive(audio_)) { Call c(audio_, L"Stop"); c.run(); }
+        audio_ = nullptr;
+    }
 
     static API::UObject* obj(API::UObject* o, const wchar_t* n) { auto** q = o->get_property_data<API::UObject*>(n); return q ? *q : nullptr; }
     static std::string name(API::UObject* o) {

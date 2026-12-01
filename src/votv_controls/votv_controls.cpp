@@ -1074,13 +1074,15 @@ private:
             e.stretch = std::clamp(num("tear_stretch", 0.25f), 0.f, 1.f);
             e.haptic = num("tear_haptic", 1) != 0;
             e.haptic_amp = std::clamp(num("tear_haptic_amp", 0.4f), 0.f, 1.f);
+            e.sound = (int)std::clamp(num("tear_sound", 1), 0.f, 5.f);
+            e.sound_vol = std::clamp(num("tear_sound_vol", 0.8f), 0.f, 1.f);
             e.log = num("tear_log", 1) != 0;
             {   // tear_items=class,class (text, not a menu row)
                 auto pos = text.find("tear_items=");
                 if (pos != std::string::npos) { pos += 11; auto end = text.find('\n', pos); e.items = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
             }
-            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f log=%d items=%s",
-                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.log, e.items.c_str());
+            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f sound=%d vol=%.2f log=%d items=%s",
+                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.sound, e.sound_vol, e.log, e.items.c_str());
         }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)

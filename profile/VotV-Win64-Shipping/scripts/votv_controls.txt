@@ -197,6 +197,8 @@ tear_hold_ms=900
 tear_stretch=0.25
 tear_haptic=1
 tear_haptic_amp=0.4
+tear_sound=1
+tear_sound_vol=0.8
 tear_log=1
 tear_items=prop_food_mre_C,prop_medkit_pack_C
 # World notes (notes_game.hpp): the held note's page printed on its paper. Menu: VR settings > Notes.

@@ -336,6 +336,8 @@ inline void build_rows(Menu& m) {
     pct("tear", "Stretch look", "tear_stretch", 0.25f, "How much longer the packet looks while you pull it. 0 = it does not stretch.");
     tog("tear", "Vibrate", "tear_haptic", 1, "Both hands buzz harder the more it is stretched, and once when it rips.");
     pct("tear", "Vibration strength", "tear_haptic_amp", 0.4f, "Strength of the stretch and rip buzz.");
+    num("tear", "Strain sound", "tear_sound", 1, 0, 5, 1, "%.0f", "Sound while the packet is stretched (the game's own sounds): 0 off, 1 bag crinkle, 2 plastic scrape, 3 rubber strain, 4 paper crumple, 5 duct tape. The rip is the game's own packet-open sound.");
+    pct("tear", "Strain volume", "tear_sound_vol", 0.8f, "Loudness of the strain sound at full stretch; it is quieter while you barely pull.");
     { Row& r = tog("tear", "Log tearing", "tear_log", 1, "Writes each grip, let-go and rip with the hand distances to the log (for bug reports)."); r.dev = true; }
 
     // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper

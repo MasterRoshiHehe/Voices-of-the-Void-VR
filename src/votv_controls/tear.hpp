@@ -15,6 +15,8 @@ struct Settings {
     float stretch = 0.25f;   // how much the packet stretches along the pull before it tears (0.25 = up to 25% longer)
     bool haptic = true;      // user asked for physical feedback while it resists (2026-11-30)
     float haptic_amp = 0.4f;
+    int sound = 1;           // strain sound while it is stretched: 0 off, 1..5 = the game sounds in tear_game.hpp kSounds
+    float sound_vol = 0.8f;  // its loudness at full stretch (quiet while barely pulled)
     bool log = true;
     // Classes whose Use opens them by destroying the packet and spawning its contents (dumps: prop_food_mre_C
     // and its Poison/Infested subclasses, prop_medkit_pack_C). A class in the list covers its subclasses.
