@@ -167,6 +167,9 @@ Open the menu: hold left grip + press B. Values autosave.
 | Stretch volume | Tearing packets > Tearing sounds > Stretch volume | `tear_sound_vol` |
 | Hear stretch sound | Tearing packets > Tearing sounds > Hear stretch sound | `(action)` |
 | Hear rip sound | Tearing packets > Tearing sounds > Hear rip sound | `(action)` |
+| Bite and pull | Tearing packets > Bite and pull > Bite and pull | `tear_mouth` |
+| Mouth reach | Tearing packets > Bite and pull > Mouth reach | `tear_mouth_cm` |
+| Wait before bite | Tearing packets > Bite and pull > Wait before bite | `tear_mouth_ms` |
 | Text on paper | Notes > Text on paper | `notes_on` |
 | Letter size | Notes > Letter size | `notes_text_cm` |
 | Shrink long pages | Notes > Shrink long pages | `notes_fit` |

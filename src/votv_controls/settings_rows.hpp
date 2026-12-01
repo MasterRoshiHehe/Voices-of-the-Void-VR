@@ -336,13 +336,18 @@ inline void build_rows(Menu& m) {
     pct("tear", "Stretch look", "tear_stretch", 0.25f, "How much longer the packet looks while you pull it. 0 = it does not stretch.");
     tog("tear", "Vibrate", "tear_haptic", 1, "Both hands buzz harder the more it is stretched, and once when it rips.");
     pct("tear", "Vibration strength", "tear_haptic_amp", 0.4f, "Strength of the stretch and rip buzz.");
+    link("tear", "Bite and pull", "tearmouth", "Open a packet with one hand: hold it to your mouth, then pull it away.");
     link("tear", "Sounds", "tearsnd", "The stretch sound while you pull, with buttons to hear each one without tearing a packet.");
     { Row& r = tog("tear", "Log tearing", "tear_log", 1, "Writes each grip, let-go and rip with the hand distances to the log (for bug reports)."); r.dev = true; }
     page("tearsnd", "Tearing sounds", "tear");
-    choice("tearsnd", "Stretch sound", "tear_sound", 1, {"Off", "Bag crinkle", "Plastic scrape", "Rubber strain", "Paper crumple", "Duct tape"}, "Sound while the packet is stretched (the game's own sounds). Pick one, then press Hear stretch sound below.");
+    choice("tearsnd", "Stretch sound", "tear_sound", 2, {"Off", "Your own sound file", "String pulled tight", "Cloth bag", "Creak", "Strain"}, "Sound while the packet is stretched. Your own sound file: a .wav named tear_stretch.wav in the mod's profile\\scripts\\sounds folder. The others are the game's own sounds. Pick one, then press Hear stretch sound below.");
     pct("tearsnd", "Stretch volume", "tear_sound_vol", 0.8f, "Loudness of the stretch sound at full stretch; it is quieter while you barely pull.");
     act("tearsnd", "Hear stretch sound", kActTearPreview, "Plays the stretch sound picked above, at full stretch, so you can compare them without tearing a packet.");
     act("tearsnd", "Hear rip sound", kActTearRip, "Plays the game's own packet-open sound, which you hear when it rips.");
+    page("tearmouth", "Bite and pull", "tear");
+    tog("tearmouth", "Bite and pull", "tear_mouth", 1, "On: hold a packet to your mouth until your teeth take hold, then pull it away with the same hand to rip it open. Never while your hand is in a shoulder backpack spot.");
+    num("tearmouth", "Mouth reach", "tear_mouth_cm", 10, 2, 40, 1, "%.0f cm", "How close the packet must come to your mouth (the mouth spot is set in Eating).");
+    num("tearmouth", "Wait before bite", "tear_mouth_ms", 500, 0, 3000, 50, "%.0f ms", "How long the packet must stay at your mouth before your teeth take hold, so passing it by your face does nothing.");
 
     // ---- world notes mod (notes.hpp / notes_game.hpp): the held note's page printed on its paper
     page("notes", "Notes", "main");

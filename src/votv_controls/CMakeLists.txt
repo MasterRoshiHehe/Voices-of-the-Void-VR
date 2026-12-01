@@ -10,7 +10,7 @@ set(UEVR_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/UEVR/1.05/UEVR/include
 add_library(votv_controls SHARED votv_controls.cpp)
 target_include_directories(votv_controls PRIVATE ${UEVR_INCLUDE})
 target_compile_definitions(votv_controls PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(votv_controls PRIVATE user32)
+target_link_libraries(votv_controls PRIVATE user32 xaudio2 ole32)
 
 add_executable(mapper_test mapper_test.cpp)
 add_executable(typing_test typing_test.cpp)

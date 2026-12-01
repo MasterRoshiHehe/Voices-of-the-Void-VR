@@ -109,6 +109,15 @@ public:
         eat_.event = [this](const std::string& e) { event(e); };
         eat_.head_rot = grab_.head_rot;   // eye midpoint + yaw/pitch for the mouth point
         tear_.event = [this](const std::string& e) { event(e); };
+        tear_.mouth = [this](handmesh::V3& m) {   // bite and pull: eating's mouth point
+            handmesh::V3 h; float yaw = 0, pitch = 0;
+            if (!grab_.head_rot || !grab_.head_rot(h, yaw, pitch)) return false;
+            const eat::V v = eat::mouth({h.x, h.y, h.z}, yaw, pitch, eat_.s);
+            m = {v.x, v.y, v.z};
+            return true;
+        };
+        tear_.in_shoulder = [this]() { return grab_.zones.current() >= 0; };
+        tear_.wav_path = dir_ / "scripts" / "sounds" / "tear_stretch.wav";
         doors_.head = [this](handmesh::V3& h) { float yaw = 0; return head_pose(h, yaw); };
         slides_.event = [this](const std::string& e) { event(e); };
         slides_.head = doors_.head;
@@ -1076,15 +1085,18 @@ private:
             e.stretch = std::clamp(num("tear_stretch", 0.25f), 0.f, 1.f);
             e.haptic = num("tear_haptic", 1) != 0;
             e.haptic_amp = std::clamp(num("tear_haptic_amp", 0.4f), 0.f, 1.f);
-            e.sound = (int)std::clamp(num("tear_sound", 1), 0.f, 5.f);
+            e.sound = (int)std::clamp(num("tear_sound", 2), 0.f, 5.f);
+            e.mouth = num("tear_mouth", 1) != 0;
+            e.mouth_cm = std::clamp(num("tear_mouth_cm", 10), 2.f, 40.f);
+            e.mouth_ms = std::clamp(num("tear_mouth_ms", 500), 0.f, 3000.f);
             e.sound_vol = std::clamp(num("tear_sound_vol", 0.8f), 0.f, 1.f);
             e.log = num("tear_log", 1) != 0;
             {   // tear_items=class,class (text, not a menu row)
                 auto pos = text.find("tear_items=");
                 if (pos != std::string::npos) { pos += 11; auto end = text.find('\n', pos); e.items = text.substr(pos, end == std::string::npos ? std::string::npos : end - pos); }
             }
-            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f sound=%d vol=%.2f log=%d items=%s",
-                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.sound, e.sound_vol, e.log, e.items.c_str());
+            log("tear (effective): on=%d reach=%.0fcm pull=%.0fcm hold=%.0fms stretch=%.2f haptic=%d amp=%.2f sound=%d vol=%.2f mouth=%d mouth_reach=%.0fcm mouth_wait=%.0fms log=%d items=%s",
+                e.on, e.reach_cm, e.pull_cm, e.hold_ms, e.stretch, e.haptic, e.haptic_amp, e.sound, e.sound_vol, e.mouth, e.mouth_cm, e.mouth_ms, e.log, e.items.c_str());
         }
         touch_on_ = num("touch_on", 1) != 0;
         {   // performance log: effective values (gated settings are logged, user file can override the defaults)
