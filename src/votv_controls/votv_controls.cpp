@@ -547,6 +547,8 @@ public:
                 case vmenu::kActRecentre: API::VR::recenter_view(); event("menu: recentre"); break;
                 case vmenu::kActReplace: menu_place(); event("menu: placed again"); break;
                 case vmenu::kActReloadFiles: settings_mtime_ = {}; user_mtime_ = {}; load_settings(true); event("menu: files reloaded"); break;
+                case vmenu::kActTearPreview: tear_.preview(false); break;
+                case vmenu::kActTearRip: tear_.preview(true); break;
                 default: break;
             }
             menu_.action = vmenu::kActNone;

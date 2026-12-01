@@ -162,9 +162,11 @@ Open the menu: hold left grip + press B. Values autosave.
 | Stretch look | Tearing packets > Stretch look | `tear_stretch` |
 | Vibrate | Tearing packets > Vibrate | `tear_haptic` |
 | Vibration strength | Tearing packets > Vibration strength | `tear_haptic_amp` |
-| Strain sound | Tearing packets > Strain sound | `tear_sound` |
-| Strain volume | Tearing packets > Strain volume | `tear_sound_vol` |
 | Log tearing | Tearing packets > Log tearing | `tear_log` |
+| Stretch sound | Tearing packets > Tearing sounds > Stretch sound | `tear_sound` |
+| Stretch volume | Tearing packets > Tearing sounds > Stretch volume | `tear_sound_vol` |
+| Hear stretch sound | Tearing packets > Tearing sounds > Hear stretch sound | `(action)` |
+| Hear rip sound | Tearing packets > Tearing sounds > Hear rip sound | `(action)` |
 | Text on paper | Notes > Text on paper | `notes_on` |
 | Letter size | Notes > Letter size | `notes_text_cm` |
 | Shrink long pages | Notes > Shrink long pages | `notes_fit` |

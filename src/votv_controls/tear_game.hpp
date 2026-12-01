@@ -88,6 +88,25 @@ public:
         if (o.tear) { held_ = false; hands.set_override(off, false, nullptr); restore(); quiet(); rip(pawn, item, comp, use_side, off, d); }
     }
 
+    // Menu buttons: hear the picked stretch sound (at full stretch) or the game's rip sound, as a flat 2D sound.
+    void preview(bool rip_sound) {
+        API::UObject* pawn = API::get()->get_local_pawn(0);
+        API::UObject* snd = rip_sound ? API::get()->find_uobject<API::UObject>(L"SoundCue /Game/audio/effects/mreopen_Cue.mreopen_Cue") : sound(s.sound);
+        if (gps_ == nullptr) gps_ = cdo(L"Class /Script/Engine.GameplayStatics");
+        bool ok = false;
+        if (pawn != nullptr && snd != nullptr && gps_ != nullptr) {
+            Call c(gps_, L"PlaySound2D");
+            const float vol = rip_sound ? 1.f : s.sound_vol, pitch = rip_sound ? 1.f : 1.2f;
+            ok = c.ok() && c.set(L"WorldContextObject", pawn) && c.set(L"Sound", snd) && c.set(L"VolumeMultiplier", vol) && c.set(L"PitchMultiplier", pitch) && c.run();
+        }
+        if (event) {
+            char b[200];
+            snprintf(b, sizeof b, "tear: menu preview of the %s sound%s: %s", rip_sound ? "rip" : "stretch", rip_sound ? "" : (" " + std::to_string(s.sound)).c_str(),
+                     ok ? "played" : !rip_sound && s.sound <= 0 ? "stretch sound is off" : snd == nullptr ? "sound not found" : "PlaySound2D call failed");
+            event(b);
+        }
+    }
+
     void release(handmesh::HandMeshes& hands, int use_side) {
         if (held_) hands.set_override(use_side ? 0 : 1, false, nullptr);
         held_ = false; restore(); quiet(); m_.reset();

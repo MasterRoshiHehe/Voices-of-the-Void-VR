@@ -101,7 +101,7 @@ inline std::vector<std::string> split_csv(const std::string& s) {
 // ---------------------------------------------------------------- rows and pages
 enum class Kind { Number, Toggle, Choice, Action, Link, Back, Reset };
 
-enum Action { kActNone = 0, kActSaveDefaults, kActRecentre, kActReplace, kActReloadFiles };
+enum Action { kActNone = 0, kActSaveDefaults, kActRecentre, kActReplace, kActReloadFiles, kActTearPreview, kActTearRip };
 
 struct Row {
     std::string group, label, key;   // key: votv_controls.txt key, "uevr.<UEVR mod value>", or "marks.<votv_marks.txt key>"
