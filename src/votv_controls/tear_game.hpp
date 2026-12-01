@@ -111,7 +111,7 @@ public:
         if (event) {
             char b[200];
             snprintf(b, sizeof b, "tear: menu preview of the %s sound%s: %s", rip_sound ? "rip" : "stretch", rip_sound ? "" : (" " + std::to_string(s.sound)).c_str(),
-                     ok ? "played" : !rip_sound && s.sound <= 0 ? "stretch sound is off" : snd == nullptr ? "sound not found" : "PlaySound2D call failed");
+                     ok ? "played" : !rip_sound && s.sound <= 0 ? "stretch sound is off" : snd == nullptr ? "sound not found" : "SpawnSound2D call failed");
             event(b);
         }
     }
