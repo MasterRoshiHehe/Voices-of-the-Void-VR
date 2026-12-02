@@ -341,8 +341,6 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | PANIC: stop everything | Haunt > PANIC: stop everything | `(action)` |
 | Fear budget | Haunt > Haunt: limits > Fear budget | `haunt.budget_max` |
 | Seconds per point | Haunt > Haunt: limits > Seconds per point | `haunt.budget_refill` |
-| Gap between big scares | Haunt > Haunt: limits > Gap between big scares | `haunt.big_gap` |
-| Sleep refills half | Haunt > Haunt: limits > Sleep refills half | `haunt.sleep_refill` |
 | Max scares per minute | Haunt > Haunt: limits > Max scares per minute | `haunt.per_minute` |
 | Max items at once | Haunt > Haunt: limits > Max items at once | `haunt.spawn_max` |
 | Sounds nearest | Haunt > Haunt: limits > Sounds nearest | `haunt.snd_near` |
@@ -350,6 +348,11 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Discord sounds volume | Haunt > Haunt: limits > Discord sounds volume | `haunt.remote_volume` |
 | Mute Discord during soundboard | Haunt > Haunt: limits > Mute Discord during soundboard | `haunt.mute_discord` |
 | Voice clip longest | Haunt > Haunt: limits > Voice clip longest | `haunt.voice_seconds` |
+| Gap between big scares | Haunt > Haunt: limits > Haunt: budget rules > Gap between big scares | `haunt.big_gap` |
+| Sleep refills half | Haunt > Haunt: limits > Haunt: budget rules > Sleep refills half | `haunt.sleep_refill` |
+| Nights in a row refill more | Haunt > Haunt: limits > Haunt: budget rules > Nights in a row refill more | `haunt.sleep_streak` |
+| Quiet debt after | Haunt > Haunt: limits > Haunt: budget rules > Quiet debt after | `haunt.quiet_min` |
+| Quiet debt extra points | Haunt > Haunt: limits > Haunt: budget rules > Quiet debt extra points | `haunt.quiet_extra` |
 | Scare 1: sounds | Haunt > Haunt: scare types > Scare 1: sounds | `haunt.fx_sound` |
 | Scare 2: flicker lights | Haunt > Haunt: scare types > Scare 2: flicker lights | `haunt.fx_flicker` |
 | Scare 3: doors | Haunt > Haunt: scare types > Scare 3: doors | `haunt.fx_door` |

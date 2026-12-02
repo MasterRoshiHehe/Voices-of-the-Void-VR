@@ -628,8 +628,7 @@ inline void build_rows(Menu& m) {
     page("haunt_lim", "Haunt: limits", "haunt");
     num("haunt_lim", "Fear budget", "haunt.budget_max", 10, 2, 40, 1, "%.0f pts", "Shared points for scares (small ones cost 1, big ones more). More: more scares in a row before it runs out.");
     num("haunt_lim", "Seconds per point", "haunt.budget_refill", 260, 30, 1200, 10, "%.0f s", "How fast the budget refills: one point every this many seconds (260 s = 4 min 20 s). More: slower, fewer scares.");
-    num("haunt_lim", "Gap between big scares", "haunt.big_gap", 600, 0, 3600, 60, "%.0f s", "After a big scare (6 points or more) no other big scare can happen for this long. 0 = no gap.");
-    tog("haunt_lim", "Sleep refills half", "haunt.sleep_refill", 1, "On: going to sleep at night and waking in daytime gives your friends back half of their missing fear points (2/10 becomes 6/10). Off: sleeping does nothing.");
+    link("haunt_lim", "Budget rules", "haunt_rules", "Gap between big scares, sleep refill, nights in a row, quiet debt.");
     num("haunt_lim", "Max scares per minute", "haunt.per_minute", 6, 1, 20, 1, "%.0f", "Hard cap on scares in any minute.");
     num("haunt_lim", "Max items at once", "haunt.spawn_max", 20, 1, 50, 1, "%.0f", "Item scares stop while this many placed items are still lying around.");
     num("haunt_lim", "Sounds nearest", "haunt.snd_near", 2, 1, 20, 1, "%.0f m", "Closest a random scare sound can play. Each sound picks a random distance between nearest and farthest.");
@@ -637,6 +636,13 @@ inline void build_rows(Menu& m) {
     num("haunt_lim", "Discord sounds volume", "haunt.remote_volume", 0.8, 0, 2, 0.1f, "%.1f", "How loud Discord soundboard sounds and voice clips are (times Scare volume).");
     tog("haunt_lim", "Mute Discord during soundboard", "haunt.mute_discord", 1, "On: while a friend's soundboard sound plays in your game, HauntBot mutes Discord on your PC (voices too, a few seconds), so you hear it only in the game. Off: you also hear it in Discord.");
     num("haunt_lim", "Voice clip longest", "haunt.voice_seconds", 10, 3, 30, 1, "%.0f s", "A friend's /voice clip stops after this long.");
+
+    page("haunt_rules", "Haunt: budget rules", "haunt_lim");
+    num("haunt_rules", "Gap between big scares", "haunt.big_gap", 600, 0, 3600, 60, "%.0f s", "After a big scare (6 points or more) no other big scare can happen for this long. 0 = no gap.");
+    tog("haunt_rules", "Sleep refills half", "haunt.sleep_refill", 1, "On: going to sleep at night and waking in daytime gives your friends back half of their missing fear points (2/10 becomes 6/10). Off: sleeping does nothing.");
+    tog("haunt_rules", "Nights in a row refill more", "haunt.sleep_streak", 1, "On: sleeping through several nights in a row gives back more each time: half of the missing points the first night, 65 % the second, 80 % from the third. A night you stay up starts again at half. Off: always half.");
+    num("haunt_rules", "Quiet debt after", "haunt.quiet_min", 60, 0, 240, 10, "%.0f min", "After this long with no scare at all, the fear budget keeps filling past its maximum (see extra points), so friends can chain big scares. 0 = off.");
+    num("haunt_rules", "Quiet debt extra points", "haunt.quiet_extra", 4, 1, 20, 1, "%.0f pts", "How far past the fear budget it can fill after a quiet stretch (10 + 4 = 14). Extra points stay until spent.");
 
     page("haunt_fx", "Haunt: scare types", "haunt");
     tog("haunt_fx", "Scare 1: sounds", "haunt.fx_sound", 1, "On: whispers, footsteps, screams, laughs from around you. Off: none.");
