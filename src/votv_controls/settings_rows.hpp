@@ -616,7 +616,7 @@ inline void build_rows(Menu& m) {
     tog("haunt", "Haunt mod", "haunt.enabled", 0, "On: scares can happen (random mode and Discord friends). Off: only the test buttons do anything. Needs the Haunt mod installed (r2modman).");
     tog("haunt", "Allow Discord friends", "haunt.allow_discord", 1, "On: friends can scare you through the Discord companion (Haunt mod must be On). Off: Discord scares are refused.");
     tog("haunt", "Random scares", "haunt.random", 0, "On: a random scare every few minutes, no Discord needed (Haunt mod must be On). Off: none.");
-    num("haunt", "Random scare every", "haunt.random_min", 4, 1, 30, 1, "%.0f min", "Average time between random scares (each wait is half to 1.5 times this). More: rarer.");
+    num("haunt", "Random scare every", "haunt.random_min", 12, 1, 60, 1, "%.0f min", "Average time between random scares (each wait is half to 1.5 times this). More: rarer.");
     num("haunt", "Scare volume", "haunt.volume", 1, 0, 2, 0.1f, "%.1f", "How loud scare sounds are. 1 = as the game plays them.");
     tog("haunt", "Surprise mode", "haunt.surprise", 1, "On: the flat F7 menu hides what the newer scares are (numbers only). Off: names shown there.");
     link("haunt", "Limits", "haunt_lim", "Fear budget, refill speed, max scares per minute, sound distances and timings.");
@@ -627,7 +627,9 @@ inline void build_rows(Menu& m) {
 
     page("haunt_lim", "Haunt: limits", "haunt");
     num("haunt_lim", "Fear budget", "haunt.budget_max", 10, 2, 40, 1, "%.0f pts", "Shared points for scares (small ones cost 1, big ones more). More: more scares in a row before it runs out.");
-    num("haunt_lim", "Seconds per point", "haunt.budget_refill", 20, 5, 120, 5, "%.0f s", "How fast the budget refills. More: slower, fewer scares.");
+    num("haunt_lim", "Seconds per point", "haunt.budget_refill", 260, 30, 1200, 10, "%.0f s", "How fast the budget refills: one point every this many seconds (260 s = 4 min 20 s). More: slower, fewer scares.");
+    num("haunt_lim", "Gap between big scares", "haunt.big_gap", 600, 0, 3600, 60, "%.0f s", "After a big scare (6 points or more) no other big scare can happen for this long. 0 = no gap.");
+    tog("haunt_lim", "Sleep refills half", "haunt.sleep_refill", 1, "On: going to sleep at night and waking in daytime gives your friends back half of their missing fear points (2/10 becomes 6/10). Off: sleeping does nothing.");
     num("haunt_lim", "Max scares per minute", "haunt.per_minute", 6, 1, 20, 1, "%.0f", "Hard cap on scares in any minute.");
     num("haunt_lim", "Max items at once", "haunt.spawn_max", 20, 1, 50, 1, "%.0f", "Item scares stop while this many placed items are still lying around.");
     num("haunt_lim", "Sounds nearest", "haunt.snd_near", 2, 1, 20, 1, "%.0f m", "Closest a random scare sound can play. Each sound picks a random distance between nearest and farthest.");
@@ -635,8 +637,6 @@ inline void build_rows(Menu& m) {
     num("haunt_lim", "Discord sounds volume", "haunt.remote_volume", 0.8, 0, 2, 0.1f, "%.1f", "How loud Discord soundboard sounds and voice clips are (times Scare volume).");
     tog("haunt_lim", "Mute Discord during soundboard", "haunt.mute_discord", 1, "On: while a friend's soundboard sound plays in your game, HauntBot mutes Discord on your PC (voices too, a few seconds), so you hear it only in the game. Off: you also hear it in Discord.");
     num("haunt_lim", "Voice clip longest", "haunt.voice_seconds", 10, 3, 30, 1, "%.0f s", "A friend's /voice clip stops after this long.");
-    num("haunt_lim", "Scare 11 shortest", "haunt.power_min", 5, 2, 60, 1, "%.0f s", "Shortest time scare 11 lasts. Each time picks a random length between shortest and longest.");
-    num("haunt_lim", "Scare 11 longest", "haunt.power_max", 20, 2, 120, 1, "%.0f s", "Longest time scare 11 lasts.");
 
     page("haunt_fx", "Haunt: scare types", "haunt");
     tog("haunt_fx", "Scare 1: sounds", "haunt.fx_sound", 1, "On: whispers, footsteps, screams, laughs from around you. Off: none.");
@@ -695,6 +695,8 @@ inline void build_rows(Menu& m) {
     num("haunt_flick", "Scare 18 reach", "haunt.lightsout_radius", 30, 5, 100, 5, "%.0f m", "How far scare 18 reaches. 30 m covers the base.");
     num("haunt_flick", "Items vanish from", "haunt.items_gone_min", 5, 1, 120, 1, "%.0f min", "Items the item scare placed disappear again after a random time between from and to. Shortest time.");
     num("haunt_flick", "Items vanish to", "haunt.items_gone_max", 60, 0, 240, 5, "%.0f min", "Longest time before a placed item disappears. 0 = placed items stay.");
+    num("haunt_flick", "Scare 11 shortest", "haunt.power_min", 5, 2, 60, 1, "%.0f s", "Shortest time scare 11 lasts. Each time picks a random length between shortest and longest.");
+    num("haunt_flick", "Scare 11 longest", "haunt.power_max", 20, 2, 120, 1, "%.0f s", "Longest time scare 11 lasts.");
 
     // Tests fire 3 s after the press, with fixed placement (normal scares are random). Ids: haunt_link.hpp kTests.
     page("haunt_test", "Haunt: test scares", "haunt");

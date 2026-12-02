@@ -341,6 +341,8 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | PANIC: stop everything | Haunt > PANIC: stop everything | `(action)` |
 | Fear budget | Haunt > Haunt: limits > Fear budget | `haunt.budget_max` |
 | Seconds per point | Haunt > Haunt: limits > Seconds per point | `haunt.budget_refill` |
+| Gap between big scares | Haunt > Haunt: limits > Gap between big scares | `haunt.big_gap` |
+| Sleep refills half | Haunt > Haunt: limits > Sleep refills half | `haunt.sleep_refill` |
 | Max scares per minute | Haunt > Haunt: limits > Max scares per minute | `haunt.per_minute` |
 | Max items at once | Haunt > Haunt: limits > Max items at once | `haunt.spawn_max` |
 | Sounds nearest | Haunt > Haunt: limits > Sounds nearest | `haunt.snd_near` |
@@ -348,8 +350,6 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Discord sounds volume | Haunt > Haunt: limits > Discord sounds volume | `haunt.remote_volume` |
 | Mute Discord during soundboard | Haunt > Haunt: limits > Mute Discord during soundboard | `haunt.mute_discord` |
 | Voice clip longest | Haunt > Haunt: limits > Voice clip longest | `haunt.voice_seconds` |
-| Scare 11 shortest | Haunt > Haunt: limits > Scare 11 shortest | `haunt.power_min` |
-| Scare 11 longest | Haunt > Haunt: limits > Scare 11 longest | `haunt.power_max` |
 | Scare 1: sounds | Haunt > Haunt: scare types > Scare 1: sounds | `haunt.fx_sound` |
 | Scare 2: flicker lights | Haunt > Haunt: scare types > Scare 2: flicker lights | `haunt.fx_flicker` |
 | Scare 3: doors | Haunt > Haunt: scare types > Scare 3: doors | `haunt.fx_door` |
@@ -398,6 +398,8 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Scare 18 reach | Haunt > Haunt: flicker, items > Scare 18 reach | `haunt.lightsout_radius` |
 | Items vanish from | Haunt > Haunt: flicker, items > Items vanish from | `haunt.items_gone_min` |
 | Items vanish to | Haunt > Haunt: flicker, items > Items vanish to | `haunt.items_gone_max` |
+| Scare 11 shortest | Haunt > Haunt: flicker, items > Scare 11 shortest | `haunt.power_min` |
+| Scare 11 longest | Haunt > Haunt: flicker, items > Scare 11 longest | `haunt.power_max` |
 | Whisper behind you | Haunt > Haunt: test scares > Whisper behind you | `(action)` |
 | Footsteps on your left | Haunt > Haunt: test scares > Footsteps on your left | `(action)` |
 | Laugh on your right | Haunt > Haunt: test scares > Laugh on your right | `(action)` |
