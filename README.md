@@ -79,6 +79,7 @@ Project notes for contributors (and the AI agents working on this) are in `AGENT
 - [UEVR](https://github.com/praydog/UEVR) by praydog is a separate download under its own terms;
   this repo contains none of its code. The plugins are built against UEVR's MIT-licensed plugin headers
   (`uevr/Plugin.hpp`, `API.h`, `API.hpp`), which are not copied into this repo.
+- World notes text: stb_truetype.h by Sean Barrett (public domain / MIT, https://github.com/nothings/stb), in src/third_party; pages are drawn with a font from the Windows Fonts folder (Ink Free or Segoe Print), not shipped with the mod.
 - VR hands: "Free Pack - VR Hands (Rigged)" (https://skfb.ly/pMPEH) by PolyOne Studio is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
   Converted to `profile/VotV-Win64-Shipping/scripts/votv_hand_mesh.txt` (one mesh per hand, re-skinned
   for the mod; texture not used yet) by `src/handmesh/polyone_convert.py`.
