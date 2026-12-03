@@ -68,6 +68,7 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Show the flashlight | Flashlight > Show the flashlight | `flash_model` |
 | Hand grips it | Flashlight > Hand grips it | `flash_hold` |
 | Busy hand | Flashlight > Busy hand | `flash_busy` |
+| Beam mode hold | Flashlight > Beam mode hold | `ctl_flash_mode_ms` |
 | Draw hold time | Flashlight > Draw hold time | `flash_draw_ms` |
 | Forward / back | Flashlight > Held flashlight > Forward / back | `flash_hold_x` |
 | Out / in | Flashlight > Held flashlight > Out / in | `flash_hold_y` |
@@ -140,7 +141,7 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Wrist tilt | ATV > Wrist tilt | `atv_hand_tilt` |
 | Release handbrake to drive | ATV > Release handbrake to drive | `atv_brake_auto` |
 | Push doors | Doors > Push doors | `door_on` |
-| Grip to pull | Doors > Grip to pull | `door_grip_pull` |
+| Grab doors | Doors > Grab doors | `door_grip_pull` |
 | Push strength | Doors > Push strength | `door_push_k` |
 | Pull follow | Doors > Pull follow | `door_drag_gain` |
 | Locked sound | Doors > Locked sound | `door_locked_sound` |
@@ -152,6 +153,9 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Slowest push | Doors > Door fine tuning > Slowest push | `door_min_speed` |
 | Fastest push | Doors > Door fine tuning > Fastest push | `door_max_speed` |
 | Let go distance | Doors > Door fine tuning > Let go distance | `door_break_cm` |
+| Grab needs trigger | Doors > Door fine tuning > Grab needs trigger | `door_grab_trigger` |
+| Grab distance | Doors > Door fine tuning > Grab distance | `door_grab_cm` |
+| Touch opens shut doors | Doors > Door fine tuning > Touch opens shut doors | `door_touch_unlatch` |
 | Hands stop at walls | Collision > Hands stop at walls | `coll_on` |
 | Hand size | Collision > Hand size | `coll_r_cm` |
 | Shove loose things | Collision > Shove loose things | `coll_push` |
@@ -169,15 +173,20 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Fade depth | Collision > Collision fine tuning > Fade depth | `head_fade_cm` |
 | Vibrate | Collision > Collision fine tuning > Vibrate | `coll_haptic` |
 | Vibration strength | Collision > Collision fine tuning > Vibration strength | `coll_haptic_amp` |
-| Climbing | Climbing > Climbing | `climb_on` |
-| What you can grab | Climbing > What you can grab | `climb_where` |
+| Climbing style | Climbing > Climbing style | `climb_style` |
 | Climb over at the top | Climbing > Climb over at the top | `climb_mantle` |
-| Grab reach | Climbing > Grab reach | `climb_reach_cm` |
-| Steepest ledge | Climbing > Steepest ledge | `climb_slope_deg` |
-| Throw strength | Climbing > Throw strength | `climb_fling` |
-| Fastest throw | Climbing > Fastest throw | `climb_fling_max` |
-| Lose grip at | Climbing > Lose grip at | `climb_let_go_cm` |
+| Energy per second, one hand | Climbing > Energy per second, one hand | `climb_cost_one` |
+| Energy per second, two hands | Climbing > Energy per second, two hands | `climb_cost_two` |
+| Energy per climb-over | Climbing > Energy per climb-over | `climb_over_cost` |
 | Log climbing | Climbing > Log climbing | `climb_log` |
+| Grab reach | Climbing > Climbing fine tuning > Grab reach | `climb_reach_cm` |
+| Ledge edge reach | Climbing > Climbing fine tuning > Ledge edge reach | `climb_edge_cm` |
+| Thin part grip | Climbing > Climbing fine tuning > Thin part grip | `climb_thin_cm` |
+| Steepest ledge | Climbing > Climbing fine tuning > Steepest ledge | `climb_slope_deg` |
+| Climb-over time | Climbing > Climbing fine tuning > Climb-over time | `climb_over_ms` |
+| Throw strength | Climbing > Climbing fine tuning > Throw strength | `climb_fling` |
+| Fastest throw | Climbing > Climbing fine tuning > Fastest throw | `climb_fling_max` |
+| Lose grip at | Climbing > Climbing fine tuning > Lose grip at | `climb_let_go_cm` |
 | Press by touch | Switches > Press by touch | `switch_on` |
 | Carried items press too | Switches > Carried items press too | `switch_items` |
 | Pushed objects press too | Switches > Pushed objects press too | `switch_props` |
@@ -197,6 +206,7 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Vibrate | Doors > Sliding doors > Vibrate | `slide_haptic` |
 | Vibration strength | Doors > Sliding doors > Vibration strength | `slide_haptic_amp` |
 | Log sliding doors | Doors > Sliding doors > Log sliding doors | `slide_log` |
+| Trigger opens the drone | Delivery drone > Trigger opens the drone | `drone_trigger_open` |
 | Eat at the mouth | Eating > Eat at the mouth | `eat_on` |
 | Mouth reach | Eating > Mouth reach | `eat_mouth_cm` |
 | Mouth forward | Eating > Mouth forward | `eat_fwd_cm` |
@@ -286,10 +296,12 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Key tap length | Hand pickup > Key tap length | `grab_tap_ms` |
 | Log grabs | Hand pickup > Log grabs | `grab_log` |
 | Move heavy objects | Hand pickup > Heavy objects > Move heavy objects | `grab_heavy` |
-| Corner size | Hand pickup > Heavy objects > Corner size | `grab_heavy_corner_cm` |
+| Lift strength | Hand pickup > Heavy objects > Lift strength | `grab_heavy_lift` |
 | Cart handle reach | Hand pickup > Heavy objects > Cart handle reach | `grab_cart_reach_cm` |
 | Handle in from end | Hand pickup > Heavy objects > Handle in from end | `grab_cart_handle_in` |
 | Handle below top | Hand pickup > Heavy objects > Handle below top | `grab_cart_handle_down` |
+| Handle grab height | Hand pickup > Heavy objects > Handle grab height | `grab_cart_handle_up` |
+| Turn with hands | Hand pickup > Heavy objects > Turn with hands | `grab_cart_steer` |
 | Hands stick to handles | Hand pickup > Heavy objects > Hands stick to handles | `grab_cart_pin` |
 | Stuck hand forward / back | Hand pickup > Heavy objects > Stuck hand forward / back | `grab_cart_hand_x` |
 | Stuck hand right / left | Hand pickup > Heavy objects > Stuck hand right / left | `grab_cart_hand_y` |
@@ -353,6 +365,9 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Nights in a row refill more | Haunt > Haunt: limits > Haunt: budget rules > Nights in a row refill more | `haunt.sleep_streak` |
 | Quiet debt after | Haunt > Haunt: limits > Haunt: budget rules > Quiet debt after | `haunt.quiet_min` |
 | Quiet debt extra points | Haunt > Haunt: limits > Haunt: budget rules > Quiet debt extra points | `haunt.quiet_extra` |
+| Scares wait while asleep/paused | Haunt > Haunt: limits > Haunt: budget rules > Scares wait while asleep/paused | `haunt.queue_on` |
+| Waiting scares at most | Haunt > Haunt: limits > Haunt: budget rules > Waiting scares at most | `haunt.queue_max` |
+| Waiting scares kept | Haunt > Haunt: limits > Haunt: budget rules > Waiting scares kept | `haunt.queue_min` |
 | Scare 1: sounds | Haunt > Haunt: scare types > Scare 1: sounds | `haunt.fx_sound` |
 | Scare 2: flicker lights | Haunt > Haunt: scare types > Scare 2: flicker lights | `haunt.fx_flicker` |
 | Scare 3: doors | Haunt > Haunt: scare types > Scare 3: doors | `haunt.fx_door` |
@@ -393,6 +408,26 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Scare 36 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Scare 36 | `haunt.fx_eyes` |
 | Scare 37 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Scare 37 | `haunt.fx_presence` |
 | Scare 38 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Scare 38 | `haunt.fx_fog_hunt` |
+| Scare 39 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Scare 39 | `haunt.fx_atv_light` |
+| Scare 40 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Scare 40 | `haunt.fx_atv_moved` |
+| Scare 41 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Scare 41 | `haunt.fx_atv_engine` |
+| Scare 42 | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Scare 42 | `haunt.fx_interference` |
+| Scare 43: Asmongold | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Scare 43: Asmongold | `haunt.fx_asmongold` |
+| Progress | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Progress | `haunt.interf_stage` |
+| Reset progress | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Reset progress | `(action)` |
+| Auto reset after | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Auto reset after | `haunt.interf_reset_h` |
+| First distance | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > First distance | `haunt.interf_far` |
+| Closest distance | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Closest distance | `haunt.interf_near` |
+| Steps to closest | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Steps to closest | `haunt.interf_steps` |
+| Look time far | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Look time far | `haunt.interf_look_far` |
+| Look time close | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Look time close | `haunt.interf_look_near` |
+| Static start volume | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Static start volume | `haunt.interf_vol_start` |
+| Static max volume | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Static max volume | `haunt.interf_vol_max` |
+| Gone if unseen after | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Gone if unseen after | `haunt.interf_unseen` |
+| Indoors too | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Indoors too | `haunt.interf_indoors` |
+| Sting when seen close | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Sting when seen close | `haunt.interf_sting` |
+| Moves once when unseen | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Moves once when unseen | `haunt.interf_move` |
+| Look | Haunt > Haunt: scare types > Haunt: more scare types > Haunt: scare types 29-38 > Haunt: scare types 39-43 > Haunt: scare 42 > Haunt: scare 42 (more) > Look | `haunt.interf_look` |
 | Flicker style | Haunt > Haunt: flicker, items > Flicker style | `haunt.flicker_mode` |
 | Blackout shortest | Haunt > Haunt: flicker, items > Blackout shortest | `haunt.flicker_off_min` |
 | Blackout longest | Haunt > Haunt: flicker, items > Blackout longest | `haunt.flicker_off_max` |
@@ -403,6 +438,7 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Items vanish to | Haunt > Haunt: flicker, items > Items vanish to | `haunt.items_gone_max` |
 | Scare 11 shortest | Haunt > Haunt: flicker, items > Scare 11 shortest | `haunt.power_min` |
 | Scare 11 longest | Haunt > Haunt: flicker, items > Scare 11 longest | `haunt.power_max` |
+| Scare 36 power-off sound | Haunt > Haunt: flicker, items > Scare 36 power-off sound | `haunt.eyes_power_snd` |
 | Whisper behind you | Haunt > Haunt: test scares > Whisper behind you | `(action)` |
 | Footsteps on your left | Haunt > Haunt: test scares > Footsteps on your left | `(action)` |
 | Laugh on your right | Haunt > Haunt: test scares > Laugh on your right | `(action)` |
@@ -443,6 +479,11 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Test scare 36 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Test scare 36 | `(action)` |
 | Test scare 37 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Test scare 37 | `(action)` |
 | Test scare 38 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Test scare 38 | `(action)` |
+| Test scare 39 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Haunt: test scares 39-43 > Test scare 39 | `(action)` |
+| Test scare 40 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Haunt: test scares 39-43 > Test scare 40 | `(action)` |
+| Test scare 41 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Haunt: test scares 39-43 > Test scare 41 | `(action)` |
+| Test scare 42 | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Haunt: test scares 39-43 > Test scare 42 | `(action)` |
+| Test scare 43: Asmongold | Haunt > Haunt: test scares > Haunt: test scares 29-38 > Haunt: test scares 39-43 > Test scare 43: Asmongold | `(action)` |
 | Show on your eyes | View overlays > Show on your eyes | `vov_on` |
 | Hit flash | View overlays > Hit flash | `vov_dmg` |
 | Hit flash strength | View overlays > Hit flash strength | `vov_dmg_k` |
@@ -488,9 +529,11 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Below eyes | 3D HUD > Server mini games > Below eyes | `hud3d_mg_down` |
 | Text at the object | 3D HUD > Look-at text > Text at the object | `hud3d_look` |
 | Hide the square | 3D HUD > Look-at text > Hide the square | `hud3d_look_box` |
+| Highlight | 3D HUD > Look-at text > Highlight | `hud3d_look_mode` |
 | Card size | 3D HUD > Look-at text > Card size | `hud3d_look_size` |
 | Up / down | 3D HUD > Look-at text > Up / down | `hud3d_look_up` |
 | Towards you | 3D HUD > Look-at text > Towards you | `hud3d_look_toward` |
+| Wall clock day | 3D HUD > Look-at text > Wall clock day | `hud3d_look_clock` |
 | Open inventory | Body slots and bag > Inventory screen > Open inventory | `bag_open_inv` |
 | Screen over bag | Body slots and bag > Inventory screen > Screen over bag | `bag_screen_on` |
 | Follow the bag | Body slots and bag > Inventory screen > Follow the bag | `bag_screen_follow` |
@@ -501,6 +544,7 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Y opens inventory | Body slots and bag > Inventory screen > Y opens inventory | `ctl_y_inventory` |
 | Smoothing | Body slots and bag > Inventory screen > Smoothing | `bag_screen_smooth` |
 | Face my eyes | Body slots and bag > Inventory screen > Face my eyes | `bag_screen_tilt` |
+| Y inventory in the world | Body slots and bag > Inventory screen > Y inventory in the world | `hud3d_inv_y` |
 | Shoulder backpack | Hand pickup > Shoulder backpack > Shoulder backpack | `stash_on` |
 | Zone size | Hand pickup > Shoulder backpack > Zone size | `stash_r_cm` |
 | Forward / back | Hand pickup > Shoulder backpack > Forward / back | `stash_x` |
@@ -544,6 +588,8 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Aim at screens/seat | Turning and moving > Aim at screens/seat | `ctl_computer_aim` |
 | Left handed | Turning and moving > Left handed | `ctl_left_handed` |
 | Turn method | Turning and moving > Turn method | `ctl_turn_method` |
+| Control scheme | Buttons and triggers > Control scheme | `ctl_scheme` |
+| Grip+trigger window | Buttons and triggers > Grip+trigger window | `ctl_phys_window_ms` |
 | Trigger press | Buttons and triggers > Trigger press | `ctl_trigger_press` |
 | Trigger release | Buttons and triggers > Trigger release | `ctl_trigger_release` |
 | Menu button hold | Buttons and triggers > Menu button hold | `ctl_menu_hold_ms` |
@@ -551,6 +597,8 @@ Open the menu: hold left grip + press B, in gameplay and in the main menu (there
 | Scroll repeat | Buttons and triggers > Scroll repeat | `ctl_wheel_repeat_ms` |
 | Object rotate speed | Buttons and triggers > Object rotate speed | `ctl_rotate_speed` |
 | Terminal controls | Terminal controls > Terminal controls | `term_on` |
+| Main computer laser | Terminal controls > Main computer laser | `pc_laser` |
+| Main computer laser reach | Terminal controls > Main computer laser reach | `pc_laser_reach` |
 | Claude screen | Claude screen > Claude screen | `claude_on` |
 | Forward / back | Claude screen > Claude screen: placement > Forward / back | `claude_fwd` |
 | Right / left | Claude screen > Claude screen: placement > Right / left | `claude_right` |

@@ -80,6 +80,13 @@ One entry per broad workaround; link longer evidence rather than copying logs he
 
 ## Log
 
+### 2026-12-01 01:00 Claude (computer-mirror thread): cause of mirrored head turn at computers/seats proven offline; game aim whenever the camera arm ignores the control rotation (working copy, deployed, not run in game)
+
+- UEVR 1.05 source (rev 1a810f69, IXRTrackingSystemHook::update_view_rotation): with head aim (1) UEVR writes the HMD yaw into the control rotation and calls recenter_view() every frame, so the rendered HMD yaw is zeroed and the head only shows through the camera following the control rotation. Game aim (0) returns early: control rotation untouched, full HMD rotation rendered on top of the game camera.
+- Game: makeLookAt pulls the control rotation back to the screen every tick (RInterpTo 10); mainPlayer.sit / ragdoll / FP body animations set lag.bUsePawnControlRotation false. In both, head yaw is erased (or sprung back), so the world turns with the head = the reported mirror. Numbers: marks 2026-11-29 18:29:58-18:30:01 (aim 1, coordinates screen) head -70.8/+60.8/+58.4 deg vs camera -3.7/+15.2/-19.0, camera held within -101..-120 around the screen direction -112.45 (aim-0 marks 2026-11-30 18:34); walking marks 20:51 camera follows the head 1:1. Run 2026-11-30 19:14: computer view off (aim 1) then sat in sitBox_..5211 at the middle desk (palm 32,1857) with aim 1 = the user's mirrored middle computer and chair.
+- Change: seated detection replaced by the precondition itself: `lag.bUsePawnControlRotation == false` (seat class, ragdoll or body animation named in the log). Game aim by default there and at screens; VR menu Turning and moving > Aim at screens/seat stays as override. Offline tests PASS; DLL sha256 EB610C42C25E.
+- Not proven: chair spinning the wrong way when pushed by hand (no log of how it was spun); prop_seat torque sign matches the vanilla game.
+
 ### 2026-11-30 23:55 UTC: either hand + both hands (feature/both-hands)
 - User: pick up / Alyx pull with either hand, hold one object with both hands, swap hands.
 - Dumps checked: mainPlayer_C has one PhysicsHandleComponent grabHandle and one grabbing_component; holdingActor_main/offHand are inventory hand items, not loose carries. So two loose objects at once is not possible through the game; both hands share the one carry.
