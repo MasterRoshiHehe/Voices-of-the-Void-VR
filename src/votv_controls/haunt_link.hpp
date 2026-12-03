@@ -25,8 +25,10 @@ inline const char* const kTests[] = { "whisper_behind", "footsteps_left", "laugh
     "lights_out", "trip", "flashlight_flicker",   // 19-21: scare types 18-20
     "tip", "moved", "bang", "cupboard", "cupboards",   // 22-26: scare types 21-25
     "water", "light_on", "doorside",   // 27-29: scare types 26-28
-    "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" };   // 30-39: scare types 29-38
-constexpr int kTestCount = 40;
+    "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",   // 30-39: scare types 29-38
+    "atv_light", "atv_moved", "atv_engine",   // 40-42: scare types 39-41
+    "interference", "interf_reset", "asmongold" };   // 43-45: scare 42, its reset, scare 43
+constexpr int kTestCount = 46;
 
 inline std::string read_all(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
 

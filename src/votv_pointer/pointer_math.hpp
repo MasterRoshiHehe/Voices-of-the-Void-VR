@@ -36,6 +36,7 @@ inline Vec3 rotate(Quat q, Vec3 v) {
 }
 
 inline Vec3 forward_of(Quat q) { return rotate(q, {0, 0, -1}); }
+inline Quat conj(Quat q) { return {-q.x, -q.y, -q.z, q.w}; }
 
 struct ScreenModel {
     float distance = 2.0f;   // metres in front of the head
@@ -70,7 +71,12 @@ inline std::optional<Screen> place_screen(Vec3 head_pos, Quat head_rot, const Sc
 // origin, turned by its rotation offset (runs 17:27/17:38 2026-11-29: get_pose is not relative to the standing
 // origin; the standing origin logged equal to the head position). Centre origin + rot * (UI_X_Offset,
 // UI_Y_Offset, -UI_Distance), UI_Size wide, UI_Size / (ui_width / ui_height) high. Ignores the head pose.
-inline Screen place_screen_fixed(const ScreenModel& m, Vec3 origin = {}, Quat rot = {}) {
+inline Screen place_screen_fixed(const ScreenModel& m, Vec3 origin = {}, Quat rot_offset = {}) {
+    // UEVR's rotation offset is the INVERSE of the facing it recentres to (recenter_view: offset = inverse(flat head
+    // yaw)), so the quad faces conj(offset). Run 2026-12-03 01:07: offset y -0.305 (35 deg) frozen by head aim when the
+    // pause menu opened, head looking 35 deg left at the quad; rotating by the offset itself put the model 70 deg off
+    // (u -1..-4, no cursor on the pause menu).
+    const Quat rot = conj(rot_offset);
     Screen s;
     s.right = rotate(rot, {1, 0, 0});
     s.up = rotate(rot, {0, 1, 0});
@@ -219,9 +225,9 @@ inline bool exceeds_deadzone(long x, long y, long lx, long ly, int deadzone) {
 // coordinate rounding), the real mouse moved: pause the pointer for pause_ms.
 struct MouseGuard {
     double pause_until = -1e300;
-    bool real_mouse_moved(bool sent_before, long cx, long cy, long lx, long ly, double t_ms, double pause_ms) {
+    bool real_mouse_moved(bool sent_before, long cx, long cy, long lx, long ly, double t_ms, double pause_ms, long tol_px = 2) {
         if (!sent_before) return false;
-        if (std::labs(cx - lx) <= 2 && std::labs(cy - ly) <= 2) return false;
+        if (std::labs(cx - lx) <= tol_px && std::labs(cy - ly) <= tol_px) return false;
         pause_until = t_ms + pause_ms;
         return true;
     }

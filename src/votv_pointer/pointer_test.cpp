@@ -77,8 +77,17 @@ int main() {
         check(near(fo.center.z, -2.13f) && near(fo.center.y, -0.06f), "fixed quad: centred on the standing origin");
         auto foh = hit_screen(fo, {-0.01f, -0.06f, -0.13f}, {0, 0, -1});
         check(foh && near(foh->u, 0.5f) && near(foh->v, 0.5f), "fixed quad: forward ray from the standing origin hits centre");
-        auto fr = place_screen_fixed(ScreenModel{}, {}, yaw_quat(90));
-        check(near(fr.center.x, -2.f) && near(fr.normal.x, 1.f), "fixed quad: rotation offset turns it");
+        // Offset = inverse of the recentred facing: head turned 90 deg left (yaw +90) -> offset yaw -90, quad at -X.
+        auto fr = place_screen_fixed(ScreenModel{}, {}, yaw_quat(-90));
+        check(near(fr.center.x, -2.f) && near(fr.normal.x, 1.f), "fixed quad: rotation offset turns it (inverse facing)");
+        // Run 2026-12-03 01:07:34 pause menu: offset (0,-0.305,0,0.952), head forward (-0.57,0.09,-0.82). Looking straight
+        // at the quad from the head must hit near the centre (old model: u -1.15 .. -4.3, no cursor).
+        {
+            ScreenModel pm; pm.distance = 3.2f; pm.width = 1.9f; pm.aspect = 2560.f / 1351.f; pm.offset_right = 0.06f;
+            auto pq = place_screen_fixed(pm, {0, 0, 0}, Quat{0, -0.305f, 0, 0.952f});
+            auto ph = hit_screen(pq, {0, 0, 0}, normalize(Vec3{-0.57f, 0.f, -0.82f}));
+            check(ph && std::fabs(ph->u - 0.5f) < 0.05f && std::fabs(ph->v - 0.5f) < 0.05f, "pause menu run 01:07: head-forward ray hits the quad centre");
+        }
         // Gameplay UI mapping: 2560x1440 UI target, 1920x1080 client (top-left 1:1).
         auto g = uv_to_ui_client(0.375f, 0.375f, 2560, 1440, 1920, 1080, true);
         check(g.inside && g.x == 960 && g.y == 540, "ui mismatch: uv 0.375 -> client centre 960,540");

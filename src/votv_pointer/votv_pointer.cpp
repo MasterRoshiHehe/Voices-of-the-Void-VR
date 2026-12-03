@@ -38,6 +38,24 @@ static std::atomic<bool> g_active{false};
 
 extern "C" __declspec(dllexport) bool votv_pointer_active() { return g_active.load(); }
 
+// Inventory bag (votv_controls.dll bag_game.hpp, 2026-12-02): while a hand holds the bag, the laser is the other hand,
+// and the inventory screen moves with the bag, so UEVR's UI values are read every tick instead of once a second.
+// Returns the bag hand (0 left, 1 right) or -1.
+static int bag_side() {
+    using Fn = int (*)();
+    static Fn fn = nullptr;
+    static double next_try = 0;
+    if (fn == nullptr) {
+        const double t = (double)GetTickCount64();
+        if (t < next_try) return -1;
+        next_try = t + 2000;
+        HMODULE m = GetModuleHandleW(L"votv_controls.dll");
+        if (m != nullptr) fn = (Fn)GetProcAddress(m, "votv_bag_side");
+        if (fn == nullptr) return -1;
+    }
+    return fn();
+}
+
 namespace {
 
 double now_ms() {
@@ -140,6 +158,12 @@ struct Settings {
     float smooth = 0.35f;         // ptr_smooth: low-pass factor per tick (1 = no smoothing)
     int deadzone_px = 1;          // ptr_deadzone_px: don't move the cursor for smaller changes
     double mouse_pause_ms = 500;  // ptr_mouse_pause_ms: pause after the real mouse moved
+    // Clicks (run 2026-12-01_03-19-51: the trigger pull moved the cursor 10-140 px between button down and up, and
+    // repeated clicks on one item landed 10-30 px apart, so Windows never sent a double click (needs +-2 px)).
+    float click_hold_pct = 2.0f;  // ptr_click_hold (VR menu): cursor stays put while a button is held until the hand moves this % of the screen width
+    float click_snap_pct = 4.0f;  // ptr_click_snap (VR menu): a click within the double-click time this close to the last one lands exactly on it
+    float edge_margin = 0.5f;     // ptr_edge_margin: pointing up to this far past the edge keeps the cursor on the edge (no clicks there)
+    int guard_px = 12;            // ptr_guard_px: OS cursor moved by more than this = real mouse (was 2: a 3 px nudge paused the pointer)
 };
 
 class VotvPointer : public Plugin {
@@ -160,6 +184,16 @@ public:
             API::get()->dispatch_lua_event("votv_ptr", s_.dot_umg ? "umg_dot=1" : "umg_dot=0");  // menu script's UMG dot switch
             read_uevr_screen();
         }
+        // laser hand: the hand without the bag while the bag is out (logged on change)
+        const int bag = bag_side();
+        const bool lh = bag >= 0 ? bag == 1 : s_.left_handed;
+        if (bag != bag_logged_) {
+            log("bag %s: laser on the %s hand", bag < 0 ? "put away" : (bag ? "in the right hand" : "in the left hand"), lh ? "left" : "right");
+            bag_logged_ = bag;
+            if (lh != lh_) rclick_action_ = 0;   // A/X for the new hand
+        }
+        if (lh != lh_) { lh_ = lh; rclick_action_ = 0; release_all(); }
+        if (bag >= 0) read_uevr_screen_quiet();
 
         std::string why;
         bool twod = false;
@@ -167,14 +201,20 @@ public:
         if (!twod && s_.ui_screens && t - ui_check_t_ > 250) { ui_check_t_ = t; ui_screen_ = find_ui_screen(); }
         if (twod) ui_screen_.clear();
         if (!s_.enabled) why = "disabled";
-        else if (!twod && ui_screen_.empty()) why = "not in 2D screen mode or a cursor UI screen";
+        else if (!twod && ui_screen_.empty()) why = ui_cursor_ ? "game cursor shown but no ptr_ui_classes widget visible" : "not in 2D screen mode or a cursor UI screen";
         else if (!API::VR::is_hmd_active()) why = "hmd inactive";
         else if (!game_hwnd()) why = "game not focused";
         const bool active = why.empty();
+        // Log every change of the reason (not only active/inactive flips): a cursor screen that opens while the
+        // game is unfocused, or a container UI the class list misses, used to leave no trace (drone sack, 2026-11-30).
+        if (why != last_why_) {
+            if (!active && g_active.load() == active) log("still inactive: %s", why.c_str());
+            last_why_ = why;
+        }
         if (active != g_active.load()) {
             if (!active) release_all();
             g_active = active;
-            if (active) log("active (%s, %s hand)", twod ? "2D screen" : ("UI layer: " + ui_screen_).c_str(), s_.left_handed ? "left" : "right");
+            if (active) log("active (%s, %s hand)", twod ? "2D screen" : ("UI layer: " + ui_screen_).c_str(), lh_ ? "left" : "right");
             else log("inactive: %s", why.c_str());
             ui_mode_ = active && !twod;
             if (active) {
@@ -198,7 +238,7 @@ public:
 
         // Ray from the aiming hand onto the screen model.
         auto hp = API::VR::get_pose(API::VR::get_hmd_index());
-        auto idx = s_.left_handed ? API::VR::get_left_controller_index() : API::VR::get_right_controller_index();
+        auto idx = lh_ ? API::VR::get_left_controller_index() : API::VR::get_right_controller_index();
         auto ap = API::VR::get_aim_pose(idx);
         votv::Vec3 head{hp.position.x, hp.position.y, hp.position.z};
         votv::Quat hq{hp.rotation.x, hp.rotation.y, hp.rotation.z, hp.rotation.w};
@@ -221,7 +261,15 @@ public:
             hit->u += (twod ? s_.menu_cur_x : s_.game_cur_x) / 100.f;
             hit->v -= (twod ? s_.menu_cur_y : s_.game_cur_y) / 100.f;
             hit->on_screen = hit->u >= 0 && hit->u <= 1 && hit->v >= 0 && hit->v <= 1;
+            // Pointing just past the edge: keep the cursor on the edge, so it never vanishes (clicks stay off there).
+            const float mg = s_.edge_margin;
+            if (!hit->on_screen && hit->u > -mg && hit->u < 1 + mg && hit->v > -mg && hit->v < 1 + mg) {
+                hit->u = std::clamp(hit->u, 0.f, 1.f); hit->v = std::clamp(hit->v, 0.f, 1.f);
+                hit->on_screen = true; edge_ = true;
+            } else edge_ = false;
         }
+        if (!hit) edge_ = false;
+        if (edge_ != edge_logged_) { edge_logged_ = edge_; log(edge_ ? "pointing past the screen edge: cursor held on the edge, clicks off" : "pointing back on the screen"); }
 
         HWND hwnd = game_hwnd();
         RECT rc{};
@@ -251,14 +299,23 @@ public:
             POINT pt{px.x, px.y};
             last_client_ = pt;
             ClientToScreen(hwnd, &pt);
+            // Button held: the cursor stays where the click went down until the hand clearly moves (a drag), so the
+            // trigger pull can't drag or miss the item.
+            const bool held = button_down_ || rbutton_down_;
+            if (held && !dragging_) {
+                const double hold = s_.click_hold_pct / 100.0 * (prc.right - prc.left);
+                const double dd = std::hypot((double)(pt.x - down_pt_.x), (double)(pt.y - down_pt_.y));
+                if (dd > hold) { dragging_ = true; log("drag: hand moved %.0f px (more than %.0f) with the button held, cursor follows again", dd, hold); }
+                else { pt = down_pt_; dot_u_ = down_u_; dot_v_ = down_v_; }
+            }
             // Never fight the real mouse: if the OS cursor isn't where we last put it, someone moved the mouse.
             POINT cur{};
             GetCursorPos(&cur);
             const bool sent_before = last_pt_.x > -100000;
-            if (guard_.real_mouse_moved(sent_before, cur.x, cur.y, last_pt_.x, last_pt_.y, t, s_.mouse_pause_ms)) {
+            if (!held && guard_.real_mouse_moved(sent_before, cur.x, cur.y, last_pt_.x, last_pt_.y, t, s_.mouse_pause_ms, s_.guard_px)) {
                 if (t - mouse_log_t_ > 2000) { mouse_log_t_ = t; log("real mouse moved (cursor %ld,%ld, ours %ld,%ld): pausing %.0f ms", cur.x, cur.y, last_pt_.x, last_pt_.y, s_.mouse_pause_ms); }
             }
-            if (guard_.paused(t)) {
+            if (!held && guard_.paused(t)) {
                 last_pt_ = cur;
             } else if (votv::exceeds_deadzone(pt.x, pt.y, last_pt_.x, last_pt_.y, s_.deadzone_px)) {
                 send_abs_move(pt);
@@ -277,12 +334,16 @@ public:
             dot_visible_ = false;
             if (s_.trace_hits && t - hit_log_t_ > 1000) {
                 hit_log_t_ = t;
-                if (hit) log("off screen: u %.3f v %.3f", hit->u, hit->v); else log("no hit (pointing away)");
+                const auto af = votv::forward_of(aq), hf = votv::forward_of(hq);
+                const float dotp = std::clamp(af.x * hf.x + af.y * hf.y + af.z * hf.z, -1.f, 1.f);
+                const double ang = std::acos(dotp) * 57.29578;
+                if (hit) log("off screen: u %.3f v %.3f (hand aims %.0f deg from where the head looks, hand at %.2f %.2f %.2f m)", hit->u, hit->v, ang, origin.x, origin.y, origin.z);
+                else log("no hit (pointing away; hand aims %.0f deg from where the head looks, hand at %.2f %.2f %.2f m)", ang, origin.x, origin.y, origin.z);
             }
         }
 
         // Trigger = left button (only starts a click while on the screen; a release always goes out).
-        auto src = s_.left_handed ? API::VR::get_left_joystick_source() : API::VR::get_right_joystick_source();
+        auto src = lh_ ? API::VR::get_left_joystick_source() : API::VR::get_right_joystick_source();
         float trig = API::VR::is_action_active(trigger_action_, src) ? 1.f : 0.f;
         trigger_.on = s_.trigger_on; trigger_.off = s_.trigger_off;
         int edge = trigger_.update(trig);
@@ -292,20 +353,22 @@ public:
             if (edge == 1) record_corner(head, hq, origin, votv::forward_of(aq));
             return;
         }
-        if (edge == 1 && dot_visible_ && s_.click) {
+        if (edge == 1 && dot_visible_ && s_.click && !edge_) {
+            begin_press(t, true, hwnd);
             UINT sent = send_mouse(MOUSEEVENTF_LEFTDOWN); button_down_ = true;
             log("click down at u %.3f v %.3f (target client %ld,%ld): %s", dot_u_.load(), dot_v_.load(),
                 last_client_.x, last_client_.y, click_context(sent).c_str());
         } else if (edge == -1 && button_down_) {
             UINT sent = send_mouse(MOUSEEVENTF_LEFTUP); button_down_ = false;
-            log("click up: %s", click_context(sent).c_str());
+            log("click up%s: %s", dragging_ ? " (after a drag)" : " (cursor held still)", click_context(sent).c_str());
         }
 
         // A (X when left-handed) = right button: the inventory uses RMB (ui_FreeLayoutInventory OnMouseButtonDown
         // dragRMB, clickOn/clickOff). votv_controls masks A while the pointer is active.
-        if (rclick_action_ == 0) rclick_action_ = API::VR::get_action_handle(s_.left_handed ? "/actions/default/in/AButtonLeft" : "/actions/default/in/AButtonRight");
+        if (rclick_action_ == 0) rclick_action_ = API::VR::get_action_handle(lh_ ? "/actions/default/in/AButtonLeft" : "/actions/default/in/AButtonRight");
         const bool a = rclick_action_ != 0 && API::VR::is_action_active(rclick_action_, src);
-        if (a && !a_down_ && dot_visible_ && s_.click) {
+        if (a && !a_down_ && dot_visible_ && s_.click && !edge_) {
+            begin_press(t, false, hwnd);
             UINT sent = send_mouse(MOUSEEVENTF_RIGHTDOWN); rbutton_down_ = true;
             log("right click down at client %ld,%ld: %s", last_client_.x, last_client_.y, click_context(sent).c_str());
         } else if (!a && rbutton_down_) {
@@ -476,10 +539,38 @@ private:
         return pid == GetCurrentProcessId() ? fg : nullptr;
     }
 
+    // Button press: remember where it went down (the cursor is held there). Left button: a press within the Windows
+    // double-click time and ptr_click_snap of the previous left press goes down exactly on it, so Windows sends the
+    // double click the inventory listens for (ui_FreeLayoutInventory / uicomp_FLI_itemSlot OnMouseButtonDoubleClick).
+    void begin_press(double t, bool left, HWND hwnd) {
+        POINT cur{};
+        { DpiScope dpi; GetCursorPos(&cur); }
+        dragging_ = false;
+        down_u_ = dot_u_.load(); down_v_ = dot_v_.load();
+        if (left) {
+            RECT rc{};
+            { DpiScope dpi; GetClientRect(hwnd, &rc); }
+            const double snap = s_.click_snap_pct / 100.0 * (rc.right - rc.left);
+            const double dd = std::hypot((double)(cur.x - last_down_pt_.x), (double)(cur.y - last_down_pt_.y));
+            const double dt = t - last_down_t_;
+            if (dt <= (double)GetDoubleClickTime() && dd <= snap) {
+                cur = last_down_pt_;
+                { DpiScope dpi; send_abs_move(cur); }
+                last_pt_ = cur;
+                down_u_ = last_down_u_; down_v_ = last_down_v_;
+                dot_u_ = down_u_; dot_v_ = down_v_;
+                log("double click: second press %.0f ms after the first, %.0f px away (limit %.0f): moved onto the first press", dt, dd, snap);
+            }
+            last_down_t_ = t; last_down_pt_ = cur; last_down_u_ = down_u_; last_down_v_ = down_v_;
+        }
+        down_pt_ = cur;
+    }
+
     void release_all() {
         if (button_down_) { send_mouse(MOUSEEVENTF_LEFTUP); button_down_ = false; log("release: button up"); }
         if (rbutton_down_) { send_mouse(MOUSEEVENTF_RIGHTUP); rbutton_down_ = false; log("release: right button up"); }
         trigger_.down = false;
+        dragging_ = false;
         dot_visible_ = false;
         last_pt_ = {-100000, -100000};
     }
@@ -492,7 +583,8 @@ private:
     std::string find_ui_screen() {
         try {
             auto* pc = API::get()->get_player_controller(0);
-            if (pc == nullptr || !pc->get_bool_property(L"bShowMouseCursor")) return "";
+            ui_cursor_ = pc != nullptr && pc->get_bool_property(L"bShowMouseCursor");
+            if (!ui_cursor_) return "";
             std::wstringstream ss(std::wstring(s_.ui_classes.begin(), s_.ui_classes.end()));
             std::wstring path;
             while (std::getline(ss, path, L',')) {
@@ -516,6 +608,20 @@ private:
             }
         } catch (...) {}
         return "";
+    }
+
+    // While the bag moves the screen: re-read every tick without logging each change (bag_game.hpp logs its placement).
+    void read_uevr_screen_quiet() {
+        votv::ScreenModel m = uevr_m_;
+        auto g = [](const char* k, float& v) { try { auto s = API::VR::get_mod_value<std::string>(k); if (!s.empty()) v = std::stof(s); } catch (...) {} };
+        g("UI_Distance", m.distance);
+        g("UI_Size", m.width);
+        g("UI_X_Offset", m.offset_right);
+        g("UI_Y_Offset", m.offset_up);
+        bool follow = uevr_follow_;
+        try { follow = API::VR::get_mod_value<bool>("UI_FollowView"); } catch (...) {}
+        uevr_m_ = m;
+        uevr_follow_ = follow;
     }
 
     // UEVR's UI quad parameters, re-read every second (changes in UEVR's menu apply live).
@@ -635,18 +741,23 @@ private:
         f("ptr_smooth", n.smooth);
         i("ptr_deadzone_px", n.deadzone_px);
         d("ptr_mouse_pause_ms", n.mouse_pause_ms);
+        f("ptr_edge_margin", n.edge_margin);
+        i("ptr_guard_px", n.guard_px);
         f("ptr_dot_framework_scale", n.dot_framework_scale);
         auto ckv = parse_kv(cp);
         auto lh = ckv.find("ctl_left_handed");
         n.left_handed = lh != ckv.end() && (lh->second == "1" || lh->second == "true");
-        for (auto& [k, v] : parse_kv(up)) if (k.rfind("ptr_menu_cursor_", 0) == 0 || k.rfind("ptr_game_cursor_", 0) == 0) ckv[k] = v;
+        for (auto& [k, v] : parse_kv(up)) if (k.rfind("ptr_menu_cursor_", 0) == 0 || k.rfind("ptr_game_cursor_", 0) == 0 || k.rfind("ptr_click_", 0) == 0) ckv[k] = v;
         auto cf = [&](const char* k, float& v) { auto it = ckv.find(k); if (it != ckv.end()) try { v = std::stof(it->second); } catch (...) {} };
         cf("ptr_menu_cursor_x", n.menu_cur_x); cf("ptr_menu_cursor_y", n.menu_cur_y);
         cf("ptr_game_cursor_x", n.game_cur_x); cf("ptr_game_cursor_y", n.game_cur_y);
+        cf("ptr_click_hold", n.click_hold_pct); cf("ptr_click_snap", n.click_snap_pct);
         if (n.calibrate && !s_.calibrate) { calib_n_ = 0; log("calibration: started; point at the screen's top-left corner and pull the trigger"); }
         s_ = n;
         log("settings: cursor offset main menu %+.1f%% right %+.1f%% up, pause menu/inventory %+.1f%% right %+.1f%% up (VR menu, votv_controls_user.txt)",
             n.menu_cur_x, n.menu_cur_y, n.game_cur_x, n.game_cur_y);
+        log("settings: click hold %.1f%% of the screen width, double-click snap %.1f%% (VR menu), edge margin %.2f, real-mouse threshold %d px, Windows double-click time %u ms",
+            n.click_hold_pct, n.click_snap_pct, n.edge_margin, n.guard_px, GetDoubleClickTime());
         log("settings: uevr_screen=%d trim %.3f,%.3f x%.3f enabled=%d calibrate=%d click=%d distance=%.2f width=%.2f aspect=%.3f up=%.2f right=%.2f dot=%d left_handed=%d (%s)",
             (int)n.uevr_screen, n.off_x, n.off_y, n.scale, (int)n.enabled, (int)n.calibrate, (int)n.click, n.screen.distance, n.screen.width, n.screen.aspect, n.screen.offset_up, n.screen.offset_right,
             n.dot_px, (int)n.left_handed, kv.empty() ? "defaults, no votv_pointer.txt" : "votv_pointer.txt");
@@ -675,7 +786,10 @@ private:
     votv::Hysteresis trigger_;
     bool button_down_ = false, rbutton_down_ = false, a_down_ = false;
     UEVR_ActionHandle rclick_action_{};
-    std::string ui_screen_;
+    int bag_logged_ = -1;
+    bool lh_ = false;   // the laser hand this tick is the left one (ctl_left_handed, or the bag in the right hand)
+    std::string ui_screen_, last_why_;
+    bool ui_cursor_ = false;
     double ui_check_t_ = 0;
     std::atomic<bool> ui_mode_{false};
     POINT last_pt_{-100000, -100000};
@@ -686,6 +800,10 @@ private:
     bool uevr_follow_ = false, uevr_logged_ = false;
     votv::Smoother smoother_;
     votv::MouseGuard guard_;
+    bool edge_ = false, edge_logged_ = false, dragging_ = false;
+    POINT down_pt_{-100000, -100000}, last_down_pt_{-100000, -100000};
+    float down_u_ = 0.5f, down_v_ = 0.5f, last_down_u_ = 0.5f, last_down_v_ = 0.5f;
+    double last_down_t_ = -1e300;
     double mouse_log_t_ = 0;
     std::atomic<bool> dot_visible_{false};
     std::atomic<float> dot_u_{0.5f}, dot_v_{0.5f};

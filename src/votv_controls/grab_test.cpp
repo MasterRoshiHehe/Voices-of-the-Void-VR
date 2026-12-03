@@ -1,5 +1,6 @@
 // Offline test for grab.hpp (hand pickup + Alyx pull state machine and math).
 #include "grab.hpp"
+#include "broom.hpp"
 #include "shoulder.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -203,6 +204,18 @@ int main() {
         Run q; q.m.s.pull = false; q.m.s.far_carry = true;
         o = q.tick(in); CHECK(q.m.state() == St::Pass && !o.mask);
     }
+    // grip with nothing at the palm: the game's E only when its look hit is within touch reach (no far use)
+    {
+        Run r; In in; in.grip = true; in.use_d = 150;
+        Out o = r.tick(in); CHECK(r.m.state() == St::Masked && o.mask && !o.e_down);
+        Run q; in.use_d = 12; o = q.tick(in); CHECK(q.m.state() == St::Pass && !o.mask);
+        Run n; in.use_d = -1; o = n.tick(in); CHECK(n.m.state() == St::Pass);
+        Run f; f.m.s.far_use = true; in.use_d = 150; o = f.tick(in); CHECK(f.m.state() == St::Pass && !o.mask);
+        // closed sliding door as the E target: kept back even within touch reach (only its handle opens it)
+        Run h; in.use_d = 12; in.handle_only = "door_2"; o = h.tick(in); CHECK(h.m.state() == St::Masked && o.mask && !o.e_down);
+        Run hp; in.at_palm = true; o = hp.tick(in); CHECK(hp.m.state() == St::Tap);   // a prop at the palm still wins
+        in.at_palm = false; in.handle_only.clear();
+    }
     // abort mid-tap releases E
     {
         Run r; In in; in.grip = true; in.at_palm = true;
@@ -327,6 +340,97 @@ int main() {
         r.tick(in);
         CHECK(r.m.state() == St::Tap);
     }
+    // second object (free hand): near pick-up holds at once, grip release lets go
+    {
+        Settings st; Second s2; In2 in; double t = 0;
+        auto tk = [&](In2 i) { t += 11; i.t = t; return s2.step(i, st); };
+        in.allowed = true; in.grip = true; in.at_palm = true;
+        Out2 o = tk(in);
+        CHECK(o.grab && o.hold_begin && o.hold && o.mask && s2.state() == S2::Hold);
+        in.at_palm = false;
+        o = tk(in); CHECK(o.hold && !o.grab);
+        in.grip = false;
+        o = tk(in); CHECK(o.release && s2.state() == S2::Idle && !o.mask);
+        // not allowed (nothing carried in the other hand): the grip passes through untouched
+        in.allowed = false; in.grip = true; in.at_palm = true;
+        o = tk(in); CHECK(!o.grab && !o.mask && s2.state() == S2::Pass);
+        in.grip = false; tk(in); CHECK(s2.state() == S2::Idle);
+        // far: armed, flick before arm_ms is ignored, after it pulls; flight completes with the hand open, grip catches
+        in.allowed = true; in.grip = true; in.at_palm = false; in.at_cand = true; in.turn_dps = 1000;
+        o = tk(in); CHECK(s2.state() == S2::Armed && !o.grab);
+        o = tk(in); CHECK(s2.state() == S2::Armed);
+        for (int i = 0; i < 15 && s2.state() == S2::Armed; ++i) o = tk(in);
+        CHECK(s2.state() == S2::Pull && o.grab && o.pull == 0);
+        in.grip = false; in.turn_dps = 0;
+        for (int i = 0; i < 30; ++i) { o = tk(in); CHECK(!o.release); }
+        CHECK(s2.state() == S2::Pull);
+        for (int i = 0; i < 30 && s2.state() == S2::Pull; ++i) o = tk(in);
+        CHECK(s2.state() == S2::Catch);
+        in.grip = true; o = tk(in);
+        CHECK(s2.state() == S2::Hold && o.hold_begin);
+        // object destroyed while held (eaten, collected): released
+        in.held_ok = false; o = tk(in);
+        CHECK(o.release && s2.state() == S2::Pass);
+        in.grip = false; in.held_ok = true; tk(in); CHECK(s2.state() == S2::Idle);
+        // not caught within catch_ms: released at the hand
+        in.grip = true; in.at_cand = true; in.turn_dps = 1000;
+        for (int i = 0; i < 20 && s2.state() != S2::Pull; ++i) tk(in);
+        in.grip = false; in.turn_dps = 0;
+        bool rel = false;
+        for (int i = 0; i < 200 && !rel; ++i) rel = tk(in).release;
+        CHECK(rel && s2.state() == S2::Idle);
+        // grab failed in the glue: pass until the grip is let go
+        in.grip = true; in.at_palm = true; in.at_cand = false;
+        o = tk(in); CHECK(o.grab);
+        std::string ev; s2.fail(t, "test", ev);
+        CHECK(s2.state() == S2::Pass && !ev.empty());
+        in.grip = false; tk(in); CHECK(s2.state() == S2::Idle);
+    }
+    // catching: a grip pressed while something flies at the hand waits for it, then picks it up through the game
+    {
+        Run r;
+        In in;
+        r.tick(in);
+        in.grip = true; in.incoming = true;
+        r.tick(in);
+        CHECK(r.m.state() == St::Seek && r.last.mask && r.downs == 0);
+        in.incoming = false;
+        for (int i = 0; i < 10; ++i) r.tick(in);
+        CHECK(r.m.state() == St::Seek && r.downs == 0);
+        in.at_palm = true;   // it reached the palm
+        r.tick(in);
+        CHECK(r.m.state() == St::Tap);
+        // nothing arrives within catch_seek_ms: masked until released, no E
+        Run q; In j;
+        q.tick(j);
+        j.grip = true; j.incoming = true;
+        q.tick(j); j.incoming = false;
+        for (int i = 0; i < 60; ++i) q.tick(j);
+        CHECK(q.m.state() == St::Masked && q.downs == 0);
+        j.grip = false; q.tick(j); CHECK(q.m.state() == St::Idle);
+        // released before it arrived
+        Run u; In k;
+        u.tick(k); k.grip = true; k.incoming = true; u.tick(k);
+        k.grip = false; k.incoming = false; u.tick(k);
+        CHECK(u.m.state() == St::Idle && u.downs == 0);
+        // off: the old way (nothing at the palm, nothing to catch)
+        Run w; w.m.s.catch_on = false; In l;
+        w.tick(l); l.grip = true; l.incoming = true; w.tick(l);
+        CHECK(w.m.state() != St::Seek);
+        // free hand: the same with the mod's handle
+        Settings st; Second s2; In2 a; double t = 0;
+        auto tk = [&](In2 i) { t += 11; i.t = t; return s2.step(i, st); };
+        a.allowed = true; a.grip = true; a.incoming = true;
+        Out2 o = tk(a);
+        CHECK(s2.state() == S2::Seek && o.mask && !o.grab);
+        a.incoming = false; a.at_palm = true;
+        o = tk(a);
+        CHECK(s2.state() == S2::Hold && o.grab && o.hold_begin);
+        a.grip = false; a.at_palm = false; o = tk(a); CHECK(o.release);
+        a.grip = true; a.incoming = true; tk(a); a.incoming = false;
+        for (int i = 0; i < 60; ++i) tk(a);
+        CHECK(s2.state() == S2::Pass);
+    }
     // shoulder zones: head at 170 cm facing +X; right shoulder = +Y, left = -Y, behind and below the eyes
     {
         shoulder::Zones z;
@@ -349,6 +453,49 @@ int main() {
         // bigger radius reaches further
         shoulder::Zones b; b.s.r_cm = 30;
         CHECK(b.update(0.011f, head, 0, 0, 0, {10, 18, 155}) == 1);
+    }
+    {   // broom grip: controller pointing +X (world), up +Z; head 60 deg below forward, hand 110 cm up the handle
+        const M ctl{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        const M hand{{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};   // any hand frame: rel is relative to it
+        const HandleGrip g = broom_grip({-32, -11, -11}, {32, 6, 156}, {1, 1, 1}, 110, 60, {}, hand, ctl);
+        CHECK(near_eq(g.spot.z, 99) && near_eq(g.spot.x, 0) && near_eq(g.spot.y, -2.5f));
+        const M w = mm(hand, g.rel);                          // world rotation of the broom
+        const V head = mv(w, {0, 0, -1});                     // grip -> head
+        CHECK(near_eq(head.x, 0.5f) && near_eq(head.z, -0.866f) && near_eq(head.y, 0));
+        CHECK(near_eq(std::fabs(mv(w, {1, 0, 0}).y), 1));     // head's wide side across
+        CHECK(near_eq(dot(cross(w.x, w.y), w.z), 1));         // proper rotation
+        CHECK(w.y.x > 0.8f);                                   // broom face (local +Y) forward, not back at the player
+        const M w2 = mm(hand, broom_grip({-32, -11, -11}, {32, 6, 156}, {1, 1, 1}, 110, 60, {0, 180, 0}, hand, ctl).rel);
+        CHECK(w2.y.x < -0.8f && near_eq(mv(w2, {0, 0, -1}).z, -0.866f));   // yaw 180 = turned on the handle, head stays
+        // grip past the handle top is clamped to it
+        CHECK(near_eq(broom_grip({-32, -11, -11}, {32, 6, 156}, {1, 1, 1}, 500, 60, {}, hand, ctl).spot.z, 156));
+    }
+    {   // broom strokes: head on the floor moving 100 cm/s sweeps; lifted, slow or no floor does not
+        broom::Stroke s;
+        int n = 0;
+        for (int i = 0; i <= 100; ++i) n += s.update(i * 10.0, {i * 1.f, 0, 3}, 3) ? 1 : 0;   // 1 s, 100 cm
+        CHECK(n >= 3 && n <= 4);                              // every 250 ms (stroke 15 cm reached in 150 ms)
+        CHECK(near_eq(s.dir.x, 1) && s.speed > 90);
+        broom::Stroke up; n = 0;
+        for (int i = 0; i <= 100; ++i) n += up.update(i * 10.0, {i * 1.f, 0, 30}, 30) ? 1 : 0;
+        CHECK(n == 0);
+        broom::Stroke slow; n = 0;
+        for (int i = 0; i <= 100; ++i) n += slow.update(i * 10.0, {i * 0.2f, 0, 2}, 2) ? 1 : 0;   // 20 cm/s
+        CHECK(n == 0);
+        broom::Stroke nofloor; n = 0;
+        for (int i = 0; i <= 100; ++i) n += nofloor.update(i * 10.0, {i * 1.f, 0, 2}, -1) ? 1 : 0;
+        CHECK(n == 0);
+    }
+    {   // heavy props: corner and cart handle geometry (scrap box bounds ~ +-55, +-42, 5..85)
+        const V mn{-55, -42, 5}, mx{55, 42, 85};
+        CHECK(near_eq(corner_dist({50, 40, 80}, mn, mx), std::sqrt(5.f * 5 + 2 * 2 + 5 * 5)));
+        CHECK(corner_dist({0, 0, 45}, mn, mx) > 50);
+        V at;
+        CHECK(near_eq(cart_handle({53, 10, 81}, mn, mx, 4, 4, at), 2.f) && near_eq(at.x, 51) && near_eq(at.y, 10) && near_eq(at.z, 81));
+        CHECK(near_eq(cart_handle({-60, 50, 81}, mn, mx, 4, 4, at), std::sqrt(9.f * 9 + 8 * 8)) && near_eq(at.x, -51) && near_eq(at.y, 42));
+        // grab zone from the bar (81) up 10 cm: a palm 8 cm above the bar is in it, 15 cm above is 5 cm out
+        CHECK(near_eq(cart_handle({51, 0, 89}, mn, mx, 4, 4, at, 10), 0.f) && near_eq(at.z, 89));
+        CHECK(near_eq(cart_handle({51, 0, 96}, mn, mx, 4, 4, at, 10), 5.f) && near_eq(at.z, 91));
     }
     if (fails) { std::printf("grab_test: %d failure(s)\n", fails); return 1; }
     std::printf("grab_test: all passed\n");

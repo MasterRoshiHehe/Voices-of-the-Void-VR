@@ -90,6 +90,20 @@ public:
         }
     }
 
+    // For hand pickup: is `a` (the game's look target) a closed sliding door? Then a grip that would reach the
+    // game's E (which opens the door the player looks at, from anywhere) is kept back: only the handle opens it,
+    // for both hands. Open doors still close with E (the handles slid away with the leaves).
+    bool handle_only(API::UObject* a, std::string& name) const {
+        if (!s.on || a == nullptr || !alive(a)) return false;
+        for (auto& d : doors_) {
+            if (d.actor != a) continue;
+            if (a->get_bool_property(L"isOpened")) return false;
+            name = d.name;
+            return true;
+        }
+        return false;
+    }
+
     void release_all() { for (auto& h : hand_) { h.touch = nullptr; } }
 
 private:

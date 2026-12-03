@@ -23,14 +23,32 @@ if (-not $NoTest) {
     if ($LASTEXITCODE -ne 0) { throw 'settings_menu_test failed' }
     & (Join-Path $out 'typing_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'typing_test failed' }
+    & (Join-Path $out 'terminals_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'terminals_test failed' }
     & (Join-Path $out 'head_pose_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'head_pose_test failed' }
+    & (Join-Path $out 'claude_screen_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'claude_screen_test failed' }
     & (Join-Path $out 'grab_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'grab_test failed' }
     & (Join-Path $out 'notes_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'notes_test failed' }
+    & (Join-Path $out 'lid_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'lid_test failed' }
     & (Join-Path $out 'slide_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'slide_test failed' }
+    & (Join-Path $out 'switch_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'switch_test failed' }
+    & (Join-Path $out 'climb_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'climb_test failed' }
+    & (Join-Path $out 'bag_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'bag_test failed' }
+    & (Join-Path $out 'world_ui_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'world_ui_test failed' }
+    & (Join-Path $out 'view_overlay_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'view_overlay_test failed' }
+    & (Join-Path $out 'physmod_test.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'physmod_test failed' }
     & (Join-Path $out 'groundwork_test.exe')
     if ($LASTEXITCODE -ne 0) { throw 'groundwork_test failed' }
 }

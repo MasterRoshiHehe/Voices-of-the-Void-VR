@@ -25,6 +25,7 @@
 #pragma once
 
 #include <algorithm>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -86,6 +87,21 @@ inline float box_dist(V p, V origin, V ext) {
     return len(o);
 }
 
+// Heavy props (user 2026-12-02: "E pulls a large object around, Shift+E on a corner lifts it from that corner").
+// Points in the component's scaled local frame (mesh bounds mn..mx times scale). Distance to the nearest box corner.
+inline float corner_dist(V p, V mn, V mx) {
+    const V c{p.x < (mn.x + mx.x) * 0.5f ? mn.x : mx.x, p.y < (mn.y + mx.y) * 0.5f ? mn.y : mx.y, p.z < (mn.z + mx.z) * 0.5f ? mn.z : mx.z};
+    return len(sub(p, c));
+}
+// Cart handle (scrap box): a bar across local Y at the nearer local-X end of the bounds, `in` cm in from that end and
+// `down` cm below the top; the grab zone runs from the bar up to `up` cm above it (user 2026-12-03: "be from the handle
+// and like 10 cm over it"). at = the zone point nearest p (the hand sticks there); returns p's distance to it.
+inline float cart_handle(V p, V mn, V mx, float in, float down, V& at, float up = 0) {
+    const float bar = mx.z - down;
+    at = {p.x < (mn.x + mx.x) * 0.5f ? mn.x + in : mx.x - in, std::clamp(p.y, mn.y, mx.y), std::clamp(p.z, bar, bar + std::max(up, 0.f))};
+    return len(sub(p, at));
+}
+
 // Middle of the three half extents: the size the hand wraps around (bottle 3x3x12 -> 3, board 1x20x30 -> 20).
 // ---- grip spots (user 2026-11-29: the luggage is held by its bottom, "I should be holding the handle") ----
 // The game's physics handle holds a prop by its centre of mass. A grip spot is the point of the prop that sits in
@@ -128,6 +144,26 @@ inline HandleGrip handle_grip(V bmin, V bmax, V scale, float depth, int mirror, 
         const float ang = angle_between(r, cur);
         if (ang < best) { best = ang; g.rel = r; }
     }
+    return g;
+}
+
+// Broom (grab_broom_*, 2026-12-01): held like a real broom. Mesh /Game/meshes/mop/broom (exported with tools\handmesh,
+// 2026-12-01): handle along local +Z up to z 156, a 64 cm wide push-broom head (along X) at z -11..4, so the head is
+// the bounds' min Z. The hand closes around the handle grip_cm above the head end; the head points along the
+// controller's forward tipped tilt_deg down (about the controller's right axis), its wide side across. hand: the hand
+// frame rel is kept in (as capture_rel); ctl: the controller frame (forward, right, up). turn: extra rotation in the
+// broom's own frame (yaw = spin about the handle), grab_broom_pitch/yaw/roll (+180 yaw with grab_broom_flip).
+// 2026-12-01 headset test (user): the first build faced the wrong way. Its head was in front and down (as grab_test
+// checks), so a half turn that keeps the head there is one about the handle: local +X now = controller LEFT (was
+// right), so local +Y (the face the mesh's bristles slant from) points forward-up instead of back at the player.
+inline HandleGrip broom_grip(V bmin, V bmax, V scale, float grip_cm, float tilt_deg, Rot turn, const M& hand, const M& ctl) {
+    const V lo{bmin.x * scale.x, bmin.y * scale.y, bmin.z * scale.z}, hi{bmax.x * scale.x, bmax.y * scale.y, bmax.z * scale.z};
+    HandleGrip g;
+    g.spot = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, std::min(lo.z + grip_cm, hi.z)};
+    const float a = tilt_deg * kDeg;
+    const V up = norm(sub(mul(ctl.z, std::sin(a)), mul(ctl.x, std::cos(a))));   // local +Z: from the head towards the top
+    const V side = norm(sub(mul(ctl.y, -1), mul(up, -dot(ctl.y, up))));          // local +X: across the head (controller left)
+    g.rel = mtm(hand, mm(M{side, cross(up, side), up}, from_rot(turn)));
     return g;
 }
 
@@ -200,11 +236,33 @@ struct Settings {
     // held object adjust, all objects, live (user 2026-11-29: "let me adjust the position and orientation of the
     // object as well as my hand when holding it ... a global setting"): offset in the hand frame (cm: forward along
     // the fingers, right, up = back of the hand), turn (deg) in the hand frame, hand pose while holding.
-    float obj_off[3] = {0, 0, 0};   // grab_obj_x/y/z
-    float obj_rot[3] = {0, 0, 0};   // grab_obj_pitch/yaw/roll
+    // 2026-12-01: offset and turn are in the controller's frame (forward = where it points, up = its top), not the hand mesh's.
+    // 2026-12-02 (user: "configure the placement ... individually in each hand"): one set per hand, [0] left, [1] right
+    // (grab_ctl_l_* / grab_ctl_r_*); grab_ctl_mirror = the right hand uses the left's values mirrored (y, yaw, roll negated).
+    float obj_off[2][3] = {};       // grab_ctl_l_x/y/z, grab_ctl_r_x/y/z
+    bool exact = true;              // grab_exact: stiff carry spring while held (object stays on the hand), 0 = game's floaty carry
+    float obj_rot[2][3] = {};       // grab_ctl_l_pitch/yaw/roll, grab_ctl_r_pitch/yaw/roll
     int hand_pose = 0;              // grab_hand_pose: 0 auto (size curl, fist on handles), 1 fist, 2 curl below
     float hand_curl = 0.8f;         // grab_hand_curl
     float handle_depth = 2;       // grab_handle_depth: bar centre below the top of the bounds (cm)
+    // grab_piles (2026-12-02): loose physics things that are not prop_C (prop_garbageClump_C, the rolling chip balls) are
+    // picked up like props, and a grip on a chip pile (actorChipPile_C) or trash pile (trashBitsPile_C) taps the game's E
+    // on it (its playerGrabbed: a chip pile spawns a garbage ball straight into the carry, a trash pile drops a trash item)
+    bool piles = true;
+    bool note_pickup = true;      // notes_pickup: grip on a pinned single-page note picks it up (the game's grab wake) instead of E = read
+    bool broom = true;            // grab_broom: brooms held by the handle, head down in front (broom_grip)
+    std::string brooms = "prop_broom_C,prop_broom_Child_C";   // grab_brooms (text): broom classes (also broom_game.hpp)
+    float broom_grip_cm = 110;    // grab_broom_grip_cm: hand this far up the handle from the head end
+    float broom_tilt_deg = 60;    // grab_broom_tilt: head this far below the controller's pointing direction
+    float broom_off[3] = {0, 0, 0};   // grab_broom_x/y/z: extra offset in the controller frame (cm), live
+    float broom_rot[3] = {0, 0, 0};   // grab_broom_pitch/yaw/roll: extra turn in the broom's frame (yaw = about the handle), live
+    bool broom_flip = false;          // grab_broom_flip: +180 yaw (turn it round on the handle)
+    // grab_broom_fingers (v3; replaces grab_broom_pose, which was off by default so the finger rows did nothing):
+    // 1 = the hand(s) holding a broom use broom_curl, 0 = the flashlight power grip
+    bool broom_fingers = true;
+    float broom_curl[2][5] = {{0.7f, 0.85f, 0.85f, 0.85f, 0.85f}, {0.7f, 0.85f, 0.85f, 0.85f, 0.85f}};   // grab_broom_curl_l_* / _r_* (thumb..pinky), 0..1
+    float mesh_rot[3] = {0, 0, 90};   // handsp_pitch/yaw/roll: the hand mesh's own turn on its frame (votv_hands.lua place_poly), to undo the
+                                      // broom hand turn (grab_broom_hand_*) so the broom turns with the hand
     bool far_carry = false;       // grab_far_carry: 1 = allow the game's own floating carry (flat-game E pick-up from afar)
     float adopt_cm = 25;          // grab_adopt_cm: a carry the game starts this close to the gripping hand goes into the hand
     float catch_ms = 500;         // pull_catch_ms: after the flight, this long to close the grip and catch it before it drops
@@ -212,6 +270,10 @@ struct Settings {
     float pull_cone_deg = 12;     // pull_cone_deg: how far off the palm's line an object may be
     float pull_range_cm = 200;    // pull_range_cm: farthest pull (the game's own look reach is 200 cm, armLength)
     float pull_face_deg = 60;     // pull_face_deg: palm must face away from the eyes within this angle to aim
+    // user 2026-12-01: "can still open doors from a distance ... trigger must not use things from afar". A grip with
+    // nothing at the palm fell back to the game's E on the hand ray's target (up to armLength 200 cm away).
+    bool far_use = false;         // grab_far_use: 1 = that fallback E works at any distance (old)
+    float use_reach_cm = 30;      // grab_use_reach_cm: the game's look hit must be this close to the palm for the E
     bool stash = true;            // stash_on: grip released with the hand over a shoulder = into the backpack (shoulder.hpp)
     bool pull_hl = true;          // pull_highlight: the game's own highlight glow (eff_groundHighlight) on the pull candidate
     float hl_scale = 1;           // pull_highlight_size: its scale
@@ -222,16 +284,42 @@ struct Settings {
     bool either_hand = true;      // grab_either_hand: the off hand (left, or right when left-handed) picks up and pulls too
     bool two_hand = true;         // grab_two_hand: the other hand gripping the held object holds it with both hands
     float two_reach_cm = 12;      // grab_two_reach_cm: palm to the held object's bounds for the second hand to join
+    // second object (user 2026-12-01: "if I am carrying something in my left hand, I can still use the alyx function
+    // to pick up items (as long with the regular pick up) in the other hand"): the game has one carry (grabHandle), so
+    // the free hand's object rides the mod's own PhysicsHandle, set up the way the game's light carry is
+    bool second = true;           // grab_second: the free hand picks up / pulls a second object while one is carried
+    bool catch_on = true;         // grab_catch: a grip pressed while something flies at the hand catches it as it arrives
+    float catch_seek_ms = 400;    // grab_catch_ms: how long a pressed grip keeps waiting for it
+    float catch_look_cm = 100;    // grab_catch_look_cm: how far from the palm a flying object counts at the press
+    float catch_speed_cms = 100;  // grab_catch_speed: slower objects are not "flying"
+    float catch_ahead_ms = 30;    // grab_catch_ahead_ms: an object this close in time to the palm (its own speed) counts as there
     bool haptic = true;           // grab_haptic
     float haptic_amp = 0.35f;     // grab_haptic_amp
+    // heavy props (propData.heavy, the game's drag): grip = the game's E with the look ray on the palm's contact point.
+    // Near a corner the game's Shift+E (heavyGrab: lifted from that point, which follows the palm), else plain E
+    // (heavyPull: dragged along the floor, the pull point follows the palm). Carts: handle = plain E, elsewhere Shift+E.
+    bool heavy = true;            // grab_heavy
+    float corner_cm = 15;         // grab_heavy_corner_cm: palm this close to a bounds corner = lift from the corner
+    std::string carts = "prop_openContainer_scrapbox_C";   // grab_carts (text): classes with push handles at both ends
+    float cart_reach_cm = 12;     // grab_cart_reach_cm: palm to the handle bar
+    float cart_in_cm = 4;         // grab_cart_handle_in: bar in from the front/back end of the mesh bounds
+    float cart_down_cm = 4;       // grab_cart_handle_down: bar below the top of the mesh bounds
+    float cart_up_cm = 10;        // grab_cart_handle_up: grab zone height above the bar (hands stick at their height in it)
+    bool cart_steer = true;       // grab_cart_steer: a dragged heavy prop turns with the hands (and with smooth turn)
+    float top_cm = 15;            // grab_heavy_top_cm: palm this close below a heavy prop's top = lift it, else push/pull
+    float one_hand_pct = 80;      // grab_heavy_one_pct: drag speed with one hand, % of the game's heavy-drag speed
+    float lift_stiff = 10000;     // grab_heavy_lift: drive strength when lifting a heavy prop (the game's carry: 10000)
+    bool cart_pin = true;         // grab_cart_pin: hands on a handle stay on it (like the ATV handlebar)
+    float cart_hand[3] = {0, 0, 0};   // grab_cart_hand_x/y/z: stuck hand's palm offset from the bar (cm, the hand's frame)
 };
 
-enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Catch, Drop, Masked, Stash };
+enum class St { Idle, Pass, Tap, Wait, Hold, Armed, Pull, Catch, Drop, Masked, Stash, Seek };
 inline const char* name(St s) {
     switch (s) {
         case St::Idle: return "idle"; case St::Pass: return "pass"; case St::Tap: return "tap"; case St::Wait: return "wait";
         case St::Hold: return "hold"; case St::Armed: return "armed"; case St::Pull: return "pull"; case St::Drop: return "drop";
         case St::Masked: return "masked"; case St::Catch: return "catch"; case St::Stash: return "stash";
+        case St::Seek: return "seek";
     }
     return "?";
 }
@@ -256,6 +344,12 @@ struct In {
     // the grip layer's plain E, a heavy drag):
     bool foreign_near = false;   // ... and it is within adopt_cm of the use hand's palm
     bool heavy = false;          // mainPlayer_C.grabsHeavy: the game's heavy drag (constraints, not the floating hold)
+    // user 2026-12-02: "catch items that I throw myself, so I could potentially juggle". A grip only looked at the
+    // palm on the press frame, so a flying object had to be within reach_cm on exactly that frame.
+    bool incoming = false;       // at the press: a loose prop moving faster than catch_speed_cms is within catch_look_cm
+    float use_d = -1;            // at the press: palm to the game's look hit (mainPlayer_C.HitResult.ImpactPoint), -1 = no hit
+    std::string handle_only;     // at the press: the game's E target is this closed sliding door; only its red handle opens it
+    std::string no_read;         // at the press: the game's E target is this single-page note, whose E would open the reading menu
 };
 
 enum class Pose { None, Open, Grab };
@@ -330,10 +424,23 @@ public:
             if (in.at_palm) { far_ = false; go(St::Tap, "prop at the palm"); break; }
             if (in.at_ray && s.pull) { far_ = true; go(St::Armed, "prop at the hand ray"); if (s.haptic) o.haptic = s.haptic_amp * 0.5f; break; }
             if (in.at_ray && !s.far_carry) { go(St::Masked, "prop out of reach, pull off"); break; }
+            if (in.incoming && s.catch_on) { go(St::Seek, "something flies towards the hand: catching"); break; }
+            if (!in.handle_only.empty()) { go(St::Masked, "the game's E target is the closed sliding door " + in.handle_only + ": only its red handle opens it"); break; }
+            if (s.note_pickup && !in.no_read.empty()) { go(St::Masked, "the game's E target is the single-page note " + in.no_read + ": no reading menu (grip it at the hand or aim the palm to pull it)"); break; }
+            if (!s.far_use && in.use_d > s.use_reach_cm) {
+                char b[160];
+                snprintf(b, sizeof b, "the game's E target is %.0f cm from the palm, touch reach %.0f cm: not used from afar", in.use_d, s.use_reach_cm);
+                go(St::Masked, b); break;
+            }
             go(St::Pass, "");
             break;
         case St::Pass:
             if (!in.grip) go(St::Idle, "");
+            break;
+        case St::Seek:   // grip held, waiting for the flying object to reach the palm (GrabGlue probes every tick)
+            if (!in.grip) { go(St::Idle, "released before it arrived"); break; }
+            if (in.at_palm) { far_ = false; go(St::Tap, "caught in flight"); break; }
+            if (in.t - t0_ > s.catch_seek_ms) go(St::Masked, "nothing arrived");
             break;
         case St::Tap:
             tap_tick();
@@ -449,5 +556,113 @@ inline void two_apply(const TwoHold& h, const M& frame, V mid, M& obj, V& com_wo
     obj = mm(frame, h.rel);
     com_world = add(mid, mv(frame, h.off));
 }
+
+// ---- second object: the free hand while the other hand carries through the game ----
+// Same rules as the main machine (palm pick-up, palm-aim pull with a flick, flight, catch window), but no E taps:
+// GrabGlue grabs with the mod's own physics handle when Out2::grab is set and reports a failure with fail().
+enum class S2 { Idle, Pass, Armed, Pull, Catch, Hold, Seek };
+inline const char* name(S2 s) {
+    switch (s) {
+        case S2::Idle: return "idle"; case S2::Pass: return "pass"; case S2::Armed: return "armed";
+        case S2::Pull: return "pull"; case S2::Catch: return "catch"; case S2::Hold: return "hold"; case S2::Seek: return "seek";
+    }
+    return "?";
+}
+struct In2 {
+    double t = 0;
+    bool grip = false;       // the free hand's grip
+    bool allowed = false;    // a second object may be taken now (the other hand carries, setting on, not blocked)
+    bool at_palm = false;    // at the press: a loose prop (not the carried one) within reach of this palm
+    bool at_cand = false;    // at the press: this palm aims at a far loose prop
+    bool incoming = false;   // at the press: something flies towards this hand (catch, as St::Seek)
+    bool target_ok = true;   // the armed target still exists
+    bool held_ok = true;     // the mod's handle still holds the object (it exists)
+    float turn_dps = 0, close_cms = 0;
+};
+struct Out2 {
+    bool grab = false;       // grab the target with the mod's handle now (near: hold at once; far: start the flight)
+    bool hold_begin = false; // capture the object's pose relative to the hand now
+    bool hold = false;       // drive the handle to the hand this tick
+    bool release = false;    // let go (the object keeps its velocity: throws work)
+    bool mask = false;       // keep this grip from the key mapper
+    float pull = -1;         // flight 0..1 (eased), else -1
+    Pose pose = Pose::None;
+    float haptic = 0;
+    std::string event;
+};
+class Second {
+public:
+    S2 state() const { return st_; }
+    bool far_target() const { return far_; }
+    void fail(double t, const std::string& why, std::string& ev) {
+        ev = std::string("grab2: ") + name(st_) + " -> pass (" + why + ")";
+        st_ = S2::Pass; t0_ = t;
+    }
+    void reset() { st_ = S2::Idle; grip_was_ = false; }
+    Out2 step(const In2& in, const Settings& s) {
+        Out2 o;
+        const bool press = in.grip && !grip_was_;
+        grip_was_ = in.grip;
+        auto go = [&](S2 n, const std::string& why) {
+            o.event = std::string("grab2: ") + name(st_) + " -> " + name(n) + (why.empty() ? "" : " (" + why + ")");
+            st_ = n; t0_ = in.t;
+        };
+        switch (st_) {
+        case S2::Idle:
+            if (!press) break;
+            if (!in.allowed) { go(S2::Pass, ""); break; }
+            if (in.at_palm) { far_ = false; go(S2::Hold, "second object at the palm"); o.grab = true; o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            if (in.at_cand && s.pull) { far_ = true; go(S2::Armed, "second object aimed at"); if (s.haptic) o.haptic = s.haptic_amp * 0.5f; break; }
+            if (in.incoming && s.catch_on) { go(S2::Seek, "something flies towards the hand: catching"); break; }
+            go(S2::Pass, "");
+            break;
+        case S2::Seek:
+            if (!in.grip) { go(S2::Idle, "released before it arrived"); break; }
+            if (in.at_palm) { far_ = false; go(S2::Hold, "caught in flight"); o.grab = true; o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            if (in.t - t0_ > s.catch_seek_ms) go(S2::Pass, "nothing arrived");
+            break;
+        case S2::Pass:
+            if (!in.grip) go(S2::Idle, "");
+            break;
+        case S2::Armed:
+            if (!in.grip) { go(S2::Idle, "released before a pull"); break; }
+            if (!in.target_ok) { go(S2::Pass, "target gone"); break; }
+            if (in.t - t0_ >= s.arm_ms && (in.turn_dps >= s.flick_dps || in.close_cms >= s.flick_cms)) {
+                char b[96]; snprintf(b, sizeof b, "pull: turn %.0f deg/s, towards you %.0f cm/s", in.turn_dps, in.close_cms);
+                go(S2::Pull, b); o.grab = true; o.pull = 0; if (s.haptic) o.haptic = s.haptic_amp;
+            }
+            break;
+        case S2::Pull: {
+            if (!in.held_ok) { go(in.grip ? S2::Pass : S2::Idle, "object gone"); o.release = true; break; }
+            const float a = std::clamp((float)((in.t - t0_) / (s.pull_s * 1000.0)), 0.f, 1.f);
+            if (a >= 1) {
+                if (in.grip) { go(S2::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+                go(S2::Catch, "arrived, grip to catch"); o.pull = 1; break;
+            }
+            o.pull = 1 - (1 - a) * (1 - a);
+            break;
+        }
+        case S2::Catch:
+            if (!in.held_ok) { go(in.grip ? S2::Pass : S2::Idle, "object gone"); o.release = true; break; }
+            if (in.grip) { go(S2::Hold, "caught"); o.hold_begin = true; o.hold = true; if (s.haptic) o.haptic = s.haptic_amp; break; }
+            if (in.t - t0_ > s.catch_ms) { go(S2::Idle, "not caught: dropped at your hand"); o.release = true; break; }
+            o.pull = 1;
+            break;
+        case S2::Hold:
+            if (!in.held_ok) { go(in.grip ? S2::Pass : S2::Idle, "object gone"); o.release = true; break; }
+            if (!in.grip) { go(S2::Idle, "grip released"); o.release = true; break; }
+            o.hold = true;
+            break;
+        }
+        o.mask = in.grip && st_ != S2::Idle && st_ != S2::Pass;
+        if (st_ == S2::Hold) o.pose = Pose::Grab;
+        else if (st_ == S2::Pull || st_ == S2::Catch) o.pose = Pose::Open;
+        return o;
+    }
+private:
+    S2 st_ = S2::Idle;
+    double t0_ = 0;
+    bool grip_was_ = false, far_ = false;
+};
 
 }  // namespace grab

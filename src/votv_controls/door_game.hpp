@@ -33,8 +33,15 @@ public:
     std::function<void(const std::string&)> event;
     std::function<bool(V3&)> head;
 
-    // Call before grab_.tick: a grip held on a door leaf is taken from the game and from hand pickup.
-    // blocked: menu/typing/pointer/computer has the hands.
+    // Call before grab_.tick: a grab (grip + trigger, door_grab_trigger) on a door leaf is taken from the game and from
+    // hand pickup. blocked: menu/typing/pointer/computer has the hands.
+    // Fridge test 2026-12-03 (logs/test-fridge-door-1): (1) a touch called open() on a leaf the game had just latched
+    // shut ("let go" then 33 ms later "was latched shut, called its open()", 5 times), so the closed door was freed
+    // again and bounced ajar; now only a grab unlatches (door_touch_unlatch 0). (2) pushes were slow: collision
+    // stopped the palm at the leaf (props_block, "hand stopped by door_b", 197 times), so the palm only moved as fast
+    // as the door, and the leaf's angular drive (jointStiffness 10) ate the small impulses. Now the hands pass
+    // through free leaves (pass_through for collide_game) and the leaf's turn rate is set from the hand, the way the
+    // game's swingdoor_C slams with SetPhysicsAngularVelocityInDegrees.
     void tick(votv::PadState& p, uint16_t raw, double t, bool blocked, handmesh::HandMeshes& hands) {
         if (!s.on || blocked) { release_all(); return; }
         API::UObject* pawn = API::get()->get_local_pawn(0);
@@ -48,27 +55,41 @@ public:
             Hand& h = hand_[side];
             const uint16_t grip_bit = side ? votv::PAD_RSHOULDER : votv::PAD_LSHOULDER;
             const bool grip = (raw & grip_bit) != 0;
-            const bool grip_press = grip && !h.grip_was;
-            h.grip_was = grip;
+            float& trig = side ? p.rt : p.lt;
+            const bool trig_on = trig >= 0.55f;
+            const bool want_grab = grip && (trig_on || !s.grab_trigger);
+            const bool grab_press = want_grab && !h.grab_was;
+            h.grab_was = want_grab;
             V3 palm, fx, fy, fz;
             if (!hands.palm_world(side, palm, fx, fy, fz)) { h.holding = false; h.touch = nullptr; continue; }
             const door::V vel = h.vel.step(dv(palm), t);
 
-            // held door: keep pulling the grabbed point toward the palm
+            // held door: swing it so the held spot follows the hand around the hinge
             if (h.holding) {
                 Door& d = h.held;
-                if (!grip || !alive(d.leaf) || d.actor == held_by_game) { say(side, "let go of", d, grip ? "the game took it" : "grip released"); h.holding = false; }
+                const char* why = nullptr;
+                char b[96];
+                if (!grip) why = "grip released";
+                else if (!alive(d.leaf) || d.actor == held_by_game) why = "the game took it";
+                else if (!d.actor->get_bool_property(L"opened")) why = "it clicked shut (the game latched it)";
                 else {
-                    p.buttons &= ~grip_bit;
                     const V3 pt = h.held_world(d);
                     const float gap = dv(palm - pt).len();
-                    if (gap > s.drag_break_cm) { char b[64]; snprintf(b, sizeof b, "hand %.0f cm from the held spot", gap); say(side, "let go of", d, b); h.holding = false; }
-                    else push(d, door::drag_impulse(s, mass(d), dv(palm), dv(pt), dv(point_vel(d, pt))), pt);
+                    if (gap > s.drag_break_cm) { snprintf(b, sizeof b, "hand %.0f cm from the held spot", gap); why = b; }
+                    else {
+                        V3 pv, ax;
+                        if (hinge(d, pv, ax)) set_turn(d, ax, door::drag_omega(s, dv(palm), dv(pt), dv(pv), dv(ax)));
+                    }
+                }
+                if (why != nullptr) { say(side, "let go of", d, why); h.holding = false; }
+                else {
+                    p.buttons &= ~grip_bit;
+                    trig = 0;   // no game fire/LMB while a hand holds a door
                     continue;
                 }
             }
 
-            // touching? nearest leaf surface to the palm
+            // nearest leaf surface to the palm
             Door* best = nullptr; V3 best_pt; float best_d = 1e9f;
             for (auto& d : doors_) {
                 if (!alive(d.leaf) || d.actor == held_by_game) continue;
@@ -76,7 +97,8 @@ public:
                 if (!closest(d.leaf, palm, pt, dist)) continue;
                 if (dist < best_d) { best_d = dist; best = &d; best_pt = pt; }
             }
-            if (best == nullptr || best_d > s.touch_cm) {
+            const float reach = std::max(s.touch_cm, s.grip_pull ? s.grab_cm : 0.f);
+            if (best == nullptr || best_d > reach) {
                 if (h.touch != nullptr) { say_name(side, "stopped touching", h.touch_name); h.touch = nullptr; }
                 continue;
             }
@@ -87,29 +109,53 @@ public:
             if (nl > 0.1f) h.n = n * (1.f / nl);                    // from the palm into the leaf
             else if (first) { const float vl = vel.len(); h.n = vl > 1 ? hv(vel * (1.f / vl)) : fz * -1.f; }
             if (first) {
-                h.touch = d.actor; h.touch_name = d.name;
+                h.touch = d.actor; h.touch_name = d.name; h.latched_said = false;
                 char b[96]; snprintf(b, sizeof b, "%.1f cm from the palm, hand speed %.0f cm/s", best_d, vel.len());
                 say(side, "touched", d, b);
                 if (s.haptic) buzz(side);
             }
             if (grip) p.buttons &= ~grip_bit;      // no game E (mouse-drag mode) while the hand is on a door
-            if (!free_swing(d, t)) continue;       // locked: the game's locked sound, no push
+            if (want_grab) trig = 0;
 
-            if (s.grip_pull && grip_press) {        // grab the leaf where the palm touches it
+            if (s.grip_pull && grab_press) {        // grab the leaf where the palm is (frees a latched door, like E)
+                if (!free_swing(d, t, true)) continue;
                 h.holding = true; h.held = d;
                 h.set_local(d, best_pt);
-                say(side, "grabbed", d, "grip pressed on the leaf");
-            } else if (!grip) {
-                const door::V imp = door::push_impulse(s, mass(d), vel, dv(point_vel(d, best_pt)), dv(h.n));
-                if (imp.len() > 0) {
-                    push(d, imp, best_pt);
-                    if (t - h.push_log_t > 1000) { h.push_log_t = t; char b[96]; snprintf(b, sizeof b, "hand %.0f cm/s, impulse %.0f, mass %.1f kg", vel.len(), imp.len(), mass(d)); say(side, "pushed", d, b); }
+                say(side, "grabbed", d, s.grab_trigger ? "grip + trigger on the leaf" : "grip on the leaf");
+                continue;
+            }
+            if (grip || best_d > s.touch_cm) continue;
+            if (!d.actor->get_bool_property(L"opened") && !s.touch_unlatch) {   // shut: stays shut until grabbed
+                if (!h.latched_said) { h.latched_said = true; say(side, "touched shut", d, "stays latched, grab it with grip + trigger to open"); }
+                continue;
+            }
+            if (!free_swing(d, t, s.touch_unlatch)) continue;
+            V3 pv, ax;
+            if (!hinge(d, pv, ax)) continue;
+            const float w_now = turn_rate(d, ax);
+            float w = 0;
+            if (door::push_omega(s, vel, dv(best_pt), dv(pv), dv(ax), dv(h.n), w_now, w)) {
+                set_turn(d, ax, w);
+                if (t - h.push_log_t > 1000) {
+                    h.push_log_t = t;
+                    char b[128]; snprintf(b, sizeof b, "hand %.0f cm/s, door turn %.0f -> %.0f deg/s", vel.len(), w_now * 57.2958f, w * 57.2958f);
+                    say(side, "pushed", d, b);
                 }
             }
         }
     }
 
     void release_all() { for (auto& h : hand_) { h.holding = false; h.touch = nullptr; } }
+
+    // Leaves the hands go through (collide_game): free (opened, not at the shut angle) or held. Shut leaves stay solid.
+    void pass_through(std::vector<API::UObject*>& out) {
+        out.clear();
+        for (auto& h : hand_) if (h.holding && alive(h.held.actor)) out.push_back(h.held.actor);
+        for (auto& d : doors_) {
+            if (!alive(d.actor) || !alive(d.leaf)) continue;
+            if (d.actor->get_bool_property(L"opened") && !at_shut_angle(d)) out.push_back(d.actor);
+        }
+    }
 
 private:
     struct Door {
@@ -126,7 +172,8 @@ private:
         Door held;
         V3 n{0, 0, 1};
         V3 local;          // held spot in the leaf's own axes (cm)
-        bool grip_was = false;
+        bool grab_was = false;
+        bool latched_said = false;
         double push_log_t = -1e9;
         void set_local(Door& d, V3 w) {
             V3 loc, fx, fy, fz;
@@ -211,22 +258,59 @@ private:
         c.set(L"Impulse", hv(imp)) && c.set(L"Location", at) && c.run();
     }
 
-    // false = the door is locked (nothing moves); frees a latched leaf the way the game's E does (open(false)).
-    bool free_swing(Door& d, double t) {
+    // Hinge axis (the game's getAxis) and pivot (PhysicsConstraint, set() puts it at axisLocation on the leaf).
+    static bool hinge(Door& d, V3& pivot, V3& ax) {
+        Call c(d.actor, L"getAxis");
+        if (!c.run() || !c.get(L"ReturnValue", ax)) return false;
+        const float l = std::sqrt(ax.dot(ax));
+        if (l < 0.5f) return false;
+        ax = ax * (1.f / l);
+        API::UObject* pc = grabgame::GrabGlue::obj_prop_pub(d.actor, L"PhysicsConstraint");
+        if (!alive(pc) || !handmesh::HandMeshes::vec_call(pc, L"K2_GetComponentLocation", pivot))
+            return handmesh::HandMeshes::vec_call(d.leaf, L"K2_GetComponentLocation", pivot);
+        return true;
+    }
+    static float turn_rate(Door& d, V3 ax) {   // rad/s about ax
+        Call c(d.leaf, L"GetPhysicsAngularVelocityInRadians");
+        V3 w{};
+        if (c.run()) c.get(L"ReturnValue", w);
+        return w.dot(ax);
+    }
+    static void set_turn(Door& d, V3 ax, float w) {   // as swingdoor_C: SetPhysicsAngularVelocityInDegrees (wakes it)
+        Call c(d.leaf, L"SetPhysicsAngularVelocityInDegrees");
+        c.set(L"NewAngVel", ax * (w * 57.2958f)) && c.run();
+    }
+    // The game's own shut test (prop_swinger ReceiveTick): mirrorAxis vs forward along `axis`, dot >= 0.999.
+    static bool at_shut_angle(Door& d) {
+        API::UObject* m = grabgame::GrabGlue::obj_prop_pub(d.actor, L"mirrorAxis");
+        API::UObject* f = grabgame::GrabGlue::obj_prop_pub(d.actor, L"forward");
+        if (!alive(m) || !alive(f)) return false;
+        const uint8_t* axp = d.actor->get_property_data<uint8_t>(L"axis");
+        const wchar_t* fn = L"GetUpVector";
+        if (axp != nullptr && *axp == 1) fn = L"GetRightVector";
+        else if (axp != nullptr && *axp == 2) fn = L"GetForwardVector";
+        V3 a, b;
+        if (!handmesh::HandMeshes::vec_call(m, fn, a) || !handmesh::HandMeshes::vec_call(f, fn, b)) return false;
+        return a.dot(b) >= 0.999f;
+    }
+
+    // false = the door can't swing now (locked, or latched shut and unlatch not allowed); unlatch = free a latched
+    // leaf the way the game's E does (open(false)).
+    bool free_swing(Door& d, double t, bool unlatch) {
         if (d.actor->get_bool_property(L"locked")) {
             if (t - d.locked_t > 1500) {
                 d.locked_t = t;
                 bool played = false;
-                if (s.open_locked_feedback)
-                    for (const wchar_t* n : {L"audio_locked", L"locked_audio", L"audioLocked", L"lockedSound", L"audio_lock"}) {
-                        API::UObject* a = grabgame::GrabGlue::obj_prop_pub(d.actor, n);
-                        if (alive(a)) { Call c(a, L"Play"); played = c.run(); break; }
-                    }
-                say_raw("doors: " + d.name + " is locked, not pushed (" + (played ? "played the game's locked sound" : "no locked sound found") + ")");
+                if (s.open_locked_feedback) {
+                    API::UObject* a = grabgame::GrabGlue::obj_prop_pub(d.actor, L"audio_locked");
+                    if (alive(a)) { Call c(a, L"Play"); played = c.run(); }
+                }
+                say_raw("doors: " + d.name + " is locked, not moved (" + (played ? "played the game's locked sound" : "no locked sound found") + ")");
             }
             return false;
         }
         if (!d.actor->get_bool_property(L"opened")) {
+            if (!unlatch) return false;
             Call c(d.actor, L"open");   // damage = false (zeroed)
             const bool ok = c.run();
             say_raw("doors: " + d.name + " was latched shut, " + (ok ? "called its open() so the hand can swing it" : "open() not found"));

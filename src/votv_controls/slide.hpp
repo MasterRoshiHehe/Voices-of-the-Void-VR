@@ -13,10 +13,10 @@ namespace slide {
 
 struct Settings {
     bool on = true;
-    float reach_cm = 8;        // palm or index fingertip this close to the handle area counts as touching
-    float half_w_cm = 20;      // handle area: this far left and right of the middle seam
-    float low_cm = 70;         // handle area: from this height above the bottom of the door...
-    float high_cm = 150;       // ...up to this height
+    float reach_cm = 5;         // palm or index fingertip this close to the handle area counts as touching
+    float half_w_cm = 5;       // handle area: this far left and right of the middle seam
+    float low_cm = 115;        // handle area: from this height above the bottom of the door...
+    float high_cm = 130;       // ...up to this height
     bool haptic = false;       // short buzz when the hand reaches a handle (haptics off by default)
     float haptic_amp = 0.25f;
     float scan_cm = 400;       // doors farther than this from the head are not checked

@@ -107,10 +107,58 @@ int main() {
         PadState p; p.ly = 0.9f; r.step(p); p.buttons = PAD_LTHUMB; r.step(p); p.buttons = 0; r.step(p); r.step(pad());
         check("held left: l_thumb walking = run", r.take(), "+W +LeftShift -W -LeftShift");
     }
+    {   // flashlight mode (flash_mode_ms 400): light on, short press = F tap (off); held 400 ms = mode step, no F
+        Rec r; bool on = true; int modes = 0;
+        r.m.sink.light_on = [&]() { return on; };
+        r.m.sink.flash_mode = [&](const std::string&) { ++modes; r.ev.push_back("mode"); };
+        r.m.s.stick_flashlight = false; r.m.stick_flash[1] = true;
+        r.step(pad(PAD_RTHUMB)); r.step(pad(PAD_RTHUMB), 100); r.step(pad()); r.step(pad(), 60);
+        check("light on, short press = F tap", r.take(), "+F -F");
+        r.step(pad(PAD_RTHUMB)); r.step(pad(PAD_RTHUMB), 300); r.step(pad(PAD_RTHUMB), 110); r.step(pad(PAD_RTHUMB), 500); r.step(pad()); r.step(pad(), 60);
+        check("light on, held = one mode step, no F", r.take(), "mode");
+        on = false;
+        r.step(pad(PAD_RTHUMB)); r.step(pad(PAD_RTHUMB), 60); r.step(pad(PAD_RTHUMB), 900); r.step(pad());
+        check("light off, press = F tap at once, hold does nothing", r.take(), "+F -F");
+        r.m.stick_flash[1] = false; r.m.stick_flash[0] = true; on = true;
+        r.step(pad(PAD_LTHUMB)); r.step(pad(PAD_LTHUMB), 450); r.step(pad());
+        check("left hand held = mode step", r.take(), "mode");
+        r.m.s.flash_mode_ms = 0;
+        r.step(pad(PAD_LTHUMB)); r.step(pad(PAD_LTHUMB), 600); r.step(pad());
+        check("flash_mode_ms 0 = F follows the button", r.take(), "+F -F");
+    }
     {   // Input.ini parsing: rebinding use to F is honoured; modified bindings ignored
         auto b = parse_input_ini("ActionMappings=(ActionName=\"use\",bShift=False,bCtrl=False,bAlt=False,bCmd=False,Key=F)\n"
                                  "ActionMappings=(ActionName=\"Jump\",bShift=True,bCtrl=False,bAlt=False,bCmd=False,Key=J)\n");
         check("ini parse", b["use"] + "|" + (b.count("jump") ? b["jump"] : "none"), "F|none");
+    }
+    {   // terminal controls: A = Enter at the coordinates panel, back to jump when the table is cleared
+        Rec r; r.m.term_keys = {{"a", "Enter"}, {"x", "One"}, {"b", ""}};
+        r.step(pad()); r.step(pad(PAD_A)); r.step(pad());
+        check("terminal A sends Enter", r.take(), "+Enter -Enter");
+        r.step(pad(PAD_X)); r.step(pad());
+        check("terminal X sends One", r.take(), "+One -One");
+        r.step(pad(PAD_B)); r.step(pad());
+        check("terminal B set to nothing sends nothing", r.take(), "");
+        r.step(pad(PAD_Y)); r.step(pad());
+        check("terminal Y not listed keeps inventory", r.take(), "+Tab -Tab");
+        r.step(pad(PAD_A)); r.m.term_keys.clear(); r.step(pad(PAD_A)); r.step(pad());
+        check("key chosen at press is the one released", r.take(), "+Enter -Enter");
+        r.step(pad(PAD_A)); r.step(pad());
+        check("no table: A is jump again", r.take(), "+SpaceBar -SpaceBar");
+    }
+    {   // terminal triggers and left stick click
+        Rec r; r.m.term_keys = {{"l_trigger", "LeftAlt"}, {"r_trigger", "Enter"}, {"l_thumb", "Two"}};
+        PadState p; p.rt = 0.9f; r.step(p); p.rt = 0; r.step(p);
+        check("terminal right trigger sends Enter", r.take(), "+Enter -Enter");
+        r.step(pad(PAD_LTHUMB)); r.step(pad());
+        check("terminal left stick click sends Two, no run", r.take(), "+Two -Two");
+        r.m.term_keys.clear(); r.step(pad(PAD_LTHUMB)); r.step(pad());
+        check("no table: left stick click runs again", r.take(), "+LeftShift -LeftShift");
+    }
+    {   // the grip layer keeps its own actions at a terminal
+        Rec r; r.m.term_keys = {{"a", "Enter"}};
+        r.step(pad(PAD_LSHOULDER)); r.step(pad(PAD_LSHOULDER | PAD_A)); r.step(pad(PAD_LSHOULDER)); r.step(pad());
+        check("layer + A stays lockobject", r.take(), "layer+ +MiddleMouseButton -MiddleMouseButton layer-");
     }
     std::printf("VERDICT %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;

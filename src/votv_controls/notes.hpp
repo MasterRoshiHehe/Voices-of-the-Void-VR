@@ -20,7 +20,7 @@ inline V axis(int i, float s = 1) { V v; (i == 0 ? v.x : i == 1 ? v.y : v.z) = s
 
 struct Settings {
     bool on = true;
-    float text_cm = 0.6f;     // letter height (world cm)
+    float text_cm = 0.95f;     // letter height (world cm)
     float min_text_cm = 0.3f; // shrink long pages down to this
     bool fit = true;          // shrink a long page to fit
     float margin = 0.08f;     // side margins, share of the page width
@@ -28,13 +28,19 @@ struct Settings {
     int turn = 0;             // text turned in 90 degree steps on the page
     bool mirror = false;      // swap left and right (text read from the wrong side)
     bool flip = false;        // the other face of the paper
+    bool both_faces = false;  // the page on the back face too, reading from that side (user 2026-12-01: off, like real paper)
+    bool upright = true;      // a standing/hanging page whose up points down is turned 180 deg (wall notes)
     float lift_cm = 0.05f;    // above the paper surface
-    float ink = 0.08f;        // ink brightness (0 black)
+    float ink = 0.18f;        // ink brightness (0 black)
+    float range_cm = 200;     // notes this close to the head show their text without being held
+    int max_shown = 6;        // at most this many notes printed at once (nearest first; the held one always)
     bool log = true;
 };
 
 // The page frame in the mesh's own space: thinnest bounds axis = paper normal; "up" on the page = the longer of the
-// other two (portrait paper), "right" so that right x up points out of the face we draw on (readable from there).
+// other two (portrait paper), "right" so that the text reads unmirrored from the face we draw on. UE is left-handed:
+// seen from outside the face, right x up points INTO the paper (headset run 2026-12-01 02:25: right x up = out read
+// mirrored on prop_notebook_paper_u, the user fixed it with Mirror).
 struct Frame {
     int n_axis = 2; float n_sign = 1;
     V centre, right, up;   // unit axes (local)
@@ -52,9 +58,9 @@ inline Frame frame(V mn, V mx, const Settings& s) {
     const V out = axis(n, f.n_sign);
     V up = axis(up_i), right = axis(rt_i);
     float w = comp(ext, rt_i), h = comp(ext, up_i);
-    if (dot(cross(right, up), out) < 0) right = right * -1;
+    if (dot(cross(right, up), out) > 0) right = right * -1;
     for (int k = 0; k < (((s.turn % 4) + 4) % 4); ++k) {   // turn 90 degrees in the page plane, keeping right x up = out
-        const V r = right; right = up; up = r * -1; std::swap(w, h);
+        const V r = right; right = up * -1; up = r; std::swap(w, h);
     }
     if (s.mirror) right = right * -1;
     f.right = right; f.up = up; f.w = w; f.h = h;

@@ -77,6 +77,17 @@ struct Hand {
     float ovr[5] = {0, 0, 0, 0, 0};
     bool ovr_bar = false;             // with ovr_on: the flashlight power grip (holding a prop by its handle)
     double press_until[5] = {0, 0, 0, 0, 0};  // typing: finger pressing a key until this time (ms)
+    // ATV handlebar copy (votv_atv.lua, 2026-12-01): while the player sits on the ATV the game hides the player actor
+    // (ATV_C sit: player.SetActorHiddenInGame(true)), and with it these hands. votv_atv.lua spawns a second
+    // ProceduralMeshComponent on the ATV marked BoundsScale 9100 + side; it gets the same skinned mesh every tick, in
+    // the grip pose (hold), and Lua keeps it on the handlebar grip.
+    API::UObject* twin = nullptr;
+    bool twin_section = false;
+    // Optimization pass 2026-12-01: the pose last skinned and uploaded. The mesh is re-skinned only when a curl or the
+    // hold blend moved more than 0.001, or every 250 ms (picks up menu edits of the pose settings).
+    float sk_curl[5] = {-1, -1, -1, -1, -1};
+    float sk_hold = -1;
+    double sk_t = -1e9;
 };
 
 struct HandSettings {
@@ -193,6 +204,8 @@ public:
         out = h.out_p[h.tip];
         return true;
     }
+    // The hand's ProceduralMeshComponent (collide_game.hpp inserts its offset part above the hand frame), or null.
+    API::UObject* comp(int side) const { const Hand& h = hands_[side & 1]; return h.comp != nullptr && API::UObjectHook::exists(h.comp) ? h.comp : nullptr; }
     std::string comp_name(int side) const {
         const Hand& h = hands_[side];
         if (h.comp == nullptr || !API::UObjectHook::exists(h.comp)) return {};
@@ -207,7 +220,11 @@ public:
             Hand& h = hands_[side];
             if (h.comp != nullptr && !API::UObjectHook::exists(h.comp)) { h.comp = nullptr; h.section = false; msg += side ? "right hand gone; " : "left hand gone; "; }
         }
-        if ((hands_[0].comp == nullptr || hands_[1].comp == nullptr) && t_ms - scan_t_ > 500) { scan_t_ = t_ms; msg += scan(); }
+        for (int side = 0; side < 2; ++side) {
+            Hand& h = hands_[side];
+            if (h.twin != nullptr && (!API::UObjectHook::exists(h.twin) || twin_dropped(h.twin))) { h.twin = nullptr; h.twin_section = false; msg += side ? "right handlebar hand gone; " : "left handlebar hand gone; "; }
+        }
+        if (t_ms - scan_t_ > 500) { scan_t_ = t_ms; msg += scan(); }
         // controller -> finger targets
         const bool rgrip = buttons & 0x0200, lgrip = buttons & 0x0100;               // shoulders = grips (UEVR)
         bool rface = false, lface = false;
@@ -226,7 +243,7 @@ public:
             float target[5];
             auto* bs = h.comp->get_property_data<float>(L"BoundsScale");
             // 20 free, 21 holding the flashlight, 22/23 = same with the hand at the flashlight holster (votv_hands.lua)
-            const bool hold = !typing && ((bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f)) || (h.ovr_on && h.ovr_bar));
+            const bool hold = !typing && ((bs != nullptr && (std::fabs(*bs - 21.f) < 0.5f || std::fabs(*bs - 23.f) < 0.5f)) || (h.ovr_on && h.ovr_bar) || h.twin != nullptr);
             target[0] = std::max({s.relax, grip * s.thumb_grip, face * s.thumb_press});
             target[1] = std::max(s.relax, trig * s.trig_max);
             for (int f = 2; f < 5; ++f) target[f] = std::max(s.relax, grip * s.grip_max);
@@ -243,8 +260,20 @@ public:
             const float k = std::min(1.f, dt * (typing ? s.type_speed : s.speed));
             for (int f = 0; f < 5; ++f) h.curl[f] += (target[f] - h.curl[f]) * k;
             h.hold += ((hold ? 1.f : 0.f) - h.hold) * k;
-            skin(h);
-            update_section(h);
+            bool moved = std::fabs(h.hold - h.sk_hold) > 1e-3f || t_ms - h.sk_t > 250;
+            for (int f = 0; f < 5 && !moved; ++f) moved = std::fabs(h.curl[f] - h.sk_curl[f]) > 1e-3f;
+            if (moved) {
+                skin(h);
+                update_section(h, h.comp);
+                for (int f = 0; f < 5; ++f) h.sk_curl[f] = h.curl[f];
+                h.sk_hold = h.hold; h.sk_t = t_ms;
+            }
+            if (h.twin != nullptr) {
+                if (!h.twin_section) {
+                    h.twin_section = create_section(h, h.twin);
+                    msg += std::string(side ? "right" : "left") + " handlebar hand mesh " + (h.twin_section ? "created (grip pose); " : "FAILED; ");
+                } else if (moved) update_section(h, h.twin);
+            }
         }
         return msg;
     }
@@ -295,6 +324,33 @@ public:
             || !vec_call(h.comp, L"K2_GetComponentScale", sc)) return false;
         out = loc + fx * (p.x * sc.x) + fy * (p.y * sc.y) + fz * (p.z * sc.z);
         return true;
+    }
+    // Wrist (the wrist bone, rest pose) in world space, with the back-of-hand direction (mesh +Z, away from the side
+    // the fingers curl to) and the direction from the wrist to the knuckles (made square to it). Unit vectors.
+    bool wrist_world(int side, V3& at, V3& back, V3& along) {
+        Hand& h = hands_[side & 1];
+        if (!loaded_ || h.comp == nullptr || !h.section || h.bones.empty()) return false;
+        V3 k{}; int n = 0;
+        for (auto& b : h.bones) if (b.finger >= 1 && b.seg == 1) { k = k + b.head; ++n; }
+        if (n == 0) return false;
+        const V3 w0 = h.bones[0].head;
+        V3 a, b, c;
+        if (!mesh_world(side, w0, a) || !mesh_world(side, w0 + V3{0, 0, 1}, b) || !mesh_world(side, k * (1.f / n), c)) return false;
+        auto unit = [](V3 v) { const float l = std::sqrt(v.dot(v)); return l > 1e-4f ? v * (1.f / l) : V3{0, 0, 1}; };
+        back = unit(b - a);
+        along = unit((c - a) - back * (c - a).dot(back));
+        at = a;
+        return true;
+    }
+    // Axes of the controller frame the hand mesh hangs on (votv_hands.lua `frame`, the mesh's attach parent):
+    // forward = where the controller points, up = its top, right = its right. World space.
+    bool frame_axes(int side, V3& fx, V3& fy, V3& fz) {
+        Hand& h = hands_[side & 1];
+        if (!loaded_ || h.comp == nullptr || !API::UObjectHook::exists(h.comp)) return false;
+        auto* pp = h.comp->get_property_data<API::UObject*>(L"AttachParent");
+        API::UObject* f = pp != nullptr ? *pp : nullptr;
+        if (f == nullptr || !API::UObjectHook::exists(f)) return false;
+        return vec_call(f, L"GetForwardVector", fx) && vec_call(f, L"GetRightVector", fy) && vec_call(f, L"GetUpVector", fz);
     }
     int mirror(int side) const { return hands_[side & 1].mirror < 0 ? -1 : 1; }
 
@@ -395,11 +451,20 @@ private:
         std::string msg;
         for (auto* o : cls->get_objects_matching()) {
             auto* bs = o->get_property_data<float>(L"BoundsScale");
+            if (bs != nullptr && *bs > 9099.5f && *bs < 9101.5f) {   // votv_atv.lua handlebar copy
+                const int side = *bs > 9100.5f ? 1 : 0;
+                *bs = 24.f;
+                Hand& h = hands_[side];
+                h.twin = o; h.twin_section = false;
+                msg += std::string(side ? "right" : "left") + " handlebar hand found; ";
+                continue;
+            }
+            if (hands_[0].comp != nullptr && hands_[1].comp != nullptr) continue;
             if (bs == nullptr || *bs < 8999.5f || *bs > 9001.5f) continue;
             const int side = *bs > 9000.5f ? 1 : 0;
             *bs = 20.f;  // marker consumed; large bounds keep the moved vertices from being culled per eye
             Hand& h = hands_[side];
-            h.comp = o; h.section = create_section(h);
+            h.comp = o; h.section = create_section(h, o);
             msg += std::string(side ? "right" : "left") + " hand mesh " + (h.section ? "created; " : "FAILED; ");
         }
         return msg;
@@ -454,8 +519,13 @@ private:
     template <class T> static TArr<T> arr(const std::vector<T>& v) { return {const_cast<T*>(v.data()), (int32_t)v.size(), (int32_t)v.size()}; }
     template <class T> static TArr<T> arr(const T* p, size_t n) { return {const_cast<T*>(p), (int32_t)n, (int32_t)n}; }
 
-    bool create_section(Hand& h) {
-        auto* cls = h.comp->get_class();
+    // votv_atv.lua sets BoundsScale 0 on a handlebar copy just before destroying it (it lingers until GC, ~9 s).
+    static bool twin_dropped(API::UObject* o) {
+        auto* bs = o->get_property_data<float>(L"BoundsScale");
+        return bs == nullptr || std::fabs(*bs - 24.f) > 0.5f;
+    }
+    bool create_section(Hand& h, API::UObject* comp) {
+        auto* cls = comp->get_class();
         fn_create_ = fn_create_ ? fn_create_ : cls->find_function(L"CreateMeshSection_LinearColor");
         fn_update_ = fn_update_ ? fn_update_ : cls->find_function(L"UpdateMeshSection_LinearColor");
         if (fn_create_ == nullptr || fn_update_ == nullptr) return false;
@@ -481,11 +551,11 @@ private:
         put(buf.data(), fn_create_, {L"normals", L"Normals"}, &pn, sizeof(pn));
         put(buf.data(), fn_create_, {L"UV0"}, &pu, sizeof(pu));
         put(buf.data(), fn_create_, {L"bCreateCollision"}, &collision, 1);
-        h.comp->process_event(fn_create_, buf.data());
+        comp->process_event(fn_create_, buf.data());
         return true;
     }
 
-    void update_section(Hand& h) {
+    void update_section(Hand& h, API::UObject* comp) {
         std::vector<uint8_t> buf(std::max(256, fn_update_->get_properties_size()), 0);
         const int32_t section = 0;
         auto pv = arr<V3>(h.out_p.data(), h.out_p.size());
@@ -493,7 +563,7 @@ private:
         put(buf.data(), fn_update_, {L"SectionIndex"}, &section, 4);
         put(buf.data(), fn_update_, {L"Vertices"}, &pv, sizeof(pv));
         put(buf.data(), fn_update_, {L"normals", L"Normals"}, &pn, sizeof(pn));
-        h.comp->process_event(fn_update_, buf.data());
+        comp->process_event(fn_update_, buf.data());
     }
 };
 

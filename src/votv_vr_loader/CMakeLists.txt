@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(votv_vr_loader CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+# UE4SS C++ mod entry (start_mod/uninstall_mod) with no UE4SS headers; output name main.dll as UE4SS expects.
+add_library(votv_vr_loader SHARED loader.cpp)
+set_target_properties(votv_vr_loader PROPERTIES OUTPUT_NAME main)
+target_compile_definitions(votv_vr_loader PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_link_libraries(votv_vr_loader PRIVATE user32 shell32)

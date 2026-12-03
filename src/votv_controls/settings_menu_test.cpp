@@ -32,6 +32,12 @@ int main() {
     m.open(t);
     CHECK(m.is_open());
     CHECK(m.page() == "main");
+    CHECK(m.selected() && m.selected()->action == kActMaxFood);   // cheats sit at the top
+    m.update(0, -1, false, t += 16); m.update(0, 0, false, t += 16);
+    CHECK(m.selected() && m.selected()->action == kActMaxSleep);
+    m.update(0, -1, false, t += 16); m.update(0, 0, false, t += 16);
+    CHECK(m.selected() && m.selected()->action == kActFlashBattery);
+    m.update(0, -1, false, t += 16); m.update(0, 0, false, t += 16);
     CHECK(m.selected() && m.selected()->link == "hands");
     // A on "Hand placement" opens it
     int f = m.update(0, 0, true, t += 16); m.update(0, 0, false, t += 16);
@@ -59,8 +65,8 @@ int main() {
     CHECK(m.back() == kRedraw);
     CHECK(m.page() == "main");
     CHECK(m.selected() && m.selected()->link == "hands");   // returns to the link it came from
-    // laser: point at the "Hand poses" row (third row) and click
-    const float v_row2 = (kListTop + kRowH * 2 + kRowH / 2.f) / kH;
+    // laser: point at the "Hand poses" row (sixth row, after the three cheats) and click
+    const float v_row2 = (kListTop + kRowH * 5 + kRowH / 2.f) / kH;
     m.point(0.2f, v_row2, false);
     f = m.point(0.2f, v_row2, true); m.point(0.2f, v_row2, false);
     CHECK(m.page() == "poses");
@@ -96,7 +102,7 @@ int main() {
     // reset: last row on main, press twice
     m.open(t);
     m.back(); m.back();   // to main (from hold_im)
-    for (int i = 0; i < 20; ++i) { m.update(0, -1, false, t += 16); m.update(0, 0, false, t += 16); }
+    for (int i = 0; i < 40; ++i) { m.update(0, -1, false, t += 16); m.update(0, 0, false, t += 16); }
     CHECK(m.selected() && m.selected()->kind == Kind::Reset);
     m.update(0, 0, true, t += 16); m.update(0, 0, false, t += 16);
     CHECK(m.store.user.count("hands_x") == 1);

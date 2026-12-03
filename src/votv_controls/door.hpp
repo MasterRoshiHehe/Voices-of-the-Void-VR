@@ -23,11 +23,14 @@ struct V {
 struct Settings {
     bool on = true;
     float touch_cm = 4;         // hand point this close to the leaf surface counts as touching
-    float push_k = 0.5f;        // share of the speed difference given per tick (1 = touched point jumps to hand speed)
+    float push_k = 1.0f;        // share of the speed difference given per tick (1 = touched point moves at hand speed)
     float min_speed = 8;        // cm/s: slower pushes are ignored (resting a hand on a door doesn't move it)
     float max_speed = 400;      // cm/s: cap on the hand speed used (tracking glitches don't slam doors)
     bool grip_pull = true;      // grip with the hand on a leaf holds it, so you can pull doors towards you
-    float drag_gain = 10;       // 1/s: how hard a held door follows the hand (speed = gap x gain)
+    bool grab_trigger = true;   // door_grab_trigger: grab needs grip + trigger together (user 2026-12-03), else grip alone
+    float grab_cm = 8;          // door_grab_cm: palm this close to the leaf can grab it (handle sticks out)
+    bool touch_unlatch = false; // door_touch_unlatch: a touch frees a latched (shut) door; off = only a grab opens it
+    float drag_gain = 12;       // 1/s: how hard a held door follows the hand (turn speed = angle gap x gain)
     float drag_break_cm = 35;   // the held point gets this far from the hand: let go (door blocked)
     bool open_locked_feedback = true;   // locked door: play the game's locked sound when pushed
     bool haptic = false;        // short buzz on first touch (haptics off by default)
@@ -59,6 +62,44 @@ inline V drag_impulse(const Settings& s, float mass, V hand, V point, V point_ve
     const float wl = want.len();
     if (wl > s.max_speed) want = want * (s.max_speed / wl);
     return (want - point_vel) * (mass * s.push_k);
+}
+
+// ---- hinge maths: the leaf turns about unit `axis` through `pivot` (prop_swinger_C.getAxis + PhysicsConstraint) ----
+inline V cross(V a, V b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline V perp(V p, V pivot, V axis) { const V r = p - pivot; return r - axis * r.dot(axis); }
+inline float angle_about(V a, V b, V axis) { return std::atan2(axis.dot(cross(a, b)), a.dot(b)); }
+
+// Push: turn rate (rad/s about axis) that moves the touched point pt along n_in as fast as the hand moves into the
+// leaf. w_now = current turn rate. false = leave the leaf alone (slow hand, pushing along the leaf, at the hinge,
+// or the leaf already turns that way at least as fast).
+inline bool push_omega(const Settings& s, V hand_vel, V pt, V pivot, V axis, V n_in, float w_now, float& w_out) {
+    const float hl = hand_vel.len();
+    if (hl > s.max_speed) hand_vel = hand_vel * (s.max_speed / hl);
+    const float nl = n_in.len();
+    if (nl < 1e-4f) return false;
+    n_in = n_in * (1.f / nl);
+    const float hv = hand_vel.dot(n_in);
+    if (hv < s.min_speed) return false;
+    const V r = perp(pt, pivot, axis);
+    const float rl = r.len();
+    if (rl < 3) return false;
+    const float tn = cross(axis, r).dot(n_in) / rl;   // how much of the point's swing goes along n_in
+    if (std::fabs(tn) < 0.2f) return false;
+    const float w = hv / (rl * tn);
+    if (w * w_now > 0 && std::fabs(w_now) >= std::fabs(w)) return false;
+    w_out = w_now + (w - w_now) * s.push_k;
+    return true;
+}
+
+// Held: turn rate (rad/s) that swings the held point towards the hand's angle around the hinge, capped so the
+// point never moves faster than max_speed. 0 when the hand or point is at the hinge line.
+inline float drag_omega(const Settings& s, V hand, V held_pt, V pivot, V axis) {
+    const V a = perp(held_pt, pivot, axis), b = perp(hand, pivot, axis);
+    const float al = a.len();
+    if (al < 3 || b.len() < 3) return 0;
+    const float w = angle_about(a, b, axis) * s.drag_gain;
+    const float wmax = s.max_speed / al;
+    return std::clamp(w, -wmax, wmax);
 }
 
 // Hand velocity from two samples (cm, ms), smoothed. Large dt (hitch / first tick) resets.

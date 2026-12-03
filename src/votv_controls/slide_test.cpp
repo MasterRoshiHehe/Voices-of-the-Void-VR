@@ -6,7 +6,9 @@ static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
 
 int main() {
-    slide::Settings s;
+    slide::Settings def;
+    CHECK(def.reach_cm == 5 && def.half_w_cm == 5 && def.low_cm == 115 && def.high_cm == 130);   // user's tuned values
+    slide::Settings s; s.half_w_cm = 20; s.low_cm = 70; s.high_cm = 150;   // wider box for the geometry checks
     const float ex = 95.1f, ey = 5, ez = 125;   // door_C coll box, actor scale 1 (resize 0.951 on x)
     const float mid = (s.low_cm + s.high_cm) * 0.5f - ez;   // middle of the handle band, box frame
     CHECK(slide::handle_dist(s, 0, 0, mid, ex, ey, ez) == 0);                 // on the seam

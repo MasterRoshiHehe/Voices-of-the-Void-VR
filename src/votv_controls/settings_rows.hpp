@@ -56,14 +56,15 @@ inline void build_rows(Menu& m) {
     link("main", "Hand pickup", "grab", "Hand pickup mod: pick props up with your hand, and pull far ones to you (Half-Life: Alyx style).");
     link("main", "Body slots and bag", "slots", "Inventory bag mod: pull a bag off your shoulder to open your inventory, and choose what each body slot (shoulders, hips) holds.");
     link("main", "Collision", "coll", "Collision mod: hands and head stop at walls, hands shove and punch loose things (mannequins).");
-    link("main", "Climbing", "climb", "Climbing mod: put a hand on a ledge and hold grip, pull yourself up, let go at the top to climb over.");
+    link("main", "Climbing", "climb", "Climbing mod: VR or vanilla climbing; grip + trigger on ledges, edges, pipes and rails, pull yourself up, let go at the top to climb over.");
     link("main", "Switches", "switches", "Switches mod: light switches and buttons (red garage button, cargo lift) react when a hand, a carried item or a pushed object hits them.");
     link("main", "Haunt", "haunt", "Haunt mod (separate mod, also in flat play with F7): friends scare you with whispers, footsteps, flickering lights, doors and items. Settings, limits and test buttons.");
-    link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip to pull them.");
+    link("main", "Doors", "doors", "Door push mod: open swing doors by pushing them with your hand, grip + trigger to grab and pull them.");
     link("main", "Eating", "eat", "Eating mod: hold food to your mouth to take a bite.");
+    link("main", "Delivery drone", "drone", "What the trigger does when you aim at the delivery drone.");
     link("main", "Broom", "broom", "Broom mod: sweep by moving the broom head along the floor, and hold it like a real broom.");
-    link("main", "Tearing packets", "tear", "Tear mod: hold a packet (MRE, medkit pack) in one hand, grip it with the other and pull apart to rip it open.");
-    link("main", "Drive box lids", "lid", "Lid mod: grip a drive box on its lid to take the lid off (also while the other hand carries the box); let go of the lid on an open box to put it back.");
+    link("main", "Tearing packets", "tear", "Tear mod: hold a packet (MRE, medkit pack) in one hand, grip + trigger it with the other and pull apart to rip it open.");
+    link("main", "Drive box lids", "lid", "Lid mod: grip + trigger a drive box on its lid to take the lid off (also while the other hand carries the box); let go of the lid on an open box to put it back.");
     link("main", "Notes", "notes", "World notes mod: a note's text printed on the paper you hold, no reading menu needed.");
     link("main", "Object actions", "objects", "Objects with several actions (ATV: Sit or Upgrades; crates: Open): hold grip on them for the game's action list.");
     link("main", "ATV", "atv", "ATV mod: your hands on the handlebars while you ride, and the handbrake letting go when you drive off.");
@@ -181,6 +182,7 @@ inline void build_rows(Menu& m) {
     tog("flash", "Show the flashlight", "flash_model", 1, "Shows the game's flashlight model in your hand while the light is on.");
     tog("flash", "Hand grips it", "flash_hold", 1, "On: the hand closes around the flashlight (grip pose).");
     tog("flash", "Busy hand", "flash_busy", 1, "On: the hand holding the flashlight can't grab, pull, open or use things. Off: it can, as before.");
+    num("flash", "Beam mode hold", "ctl_flash_mode_ms", 400, 0, 1500, 50, "%.0f ms", "Hold the flashlight's on/off button this long while the light is on to switch beam mode (as holding F). A short press still turns it off. 0 = off (the button acts as the F key).");
     num("flash", "Draw hold time", "flash_draw_ms", 0, 0, 1000, 50, "%.0f ms", "How long the grip must be held at the holster before the flashlight comes out. 0 = at once. Stops pulling it out by accident.");
     link("flash", "Held flashlight", "flashheld", "Where the flashlight sits in your hand and how it is turned.");
     link("flash", "Body holster", "holster", "Where the flashlight hangs on your body, and how close the hand must be to grab it.");
@@ -197,7 +199,7 @@ inline void build_rows(Menu& m) {
     num("flashheld", "Beam start", "flash_hold_beam", 19, 0, 40, 0.5f, "%.1f cm", "How far along the flashlight the light starts (the lens).");
 
     page("holster", "Body holster", "flash");
-    tog("holster", "Holster", "flash_holster", 1, "On: grab the flashlight from your body with the grip and put it back there. Off: it is always in the hand.");
+    tog("holster", "Holster", "flash_holster", 1, "On: grab the flashlight from your body with grip + trigger and put it back there. Off: it is always in the hand.");
     cm("holster", "Forward / back", "flash_holster_x", 12, "Holster position ahead of your head (in your body's facing direction).");
     cm("holster", "Right / left", "flash_holster_y", -8, "More moves the holster to your right, less to your left.");
     num("holster", "Down", "flash_holster_z", -55, -100, 20, 1, "%.0f cm", "Holster height relative to your head (more negative = lower).");
@@ -320,15 +322,15 @@ inline void build_rows(Menu& m) {
     // ---- door push mod (door.hpp / door_game.hpp): swing doors (prop_swinger_C) moved by the hand
     page("doors", "Doors", "main");
     tog("doors", "Push doors", "door_on", 1, "On: swing doors (not the sliding base doors) move when your hand pushes them, no E needed. Off: doors work as in the flat game.");
-    tog("doors", "Grip to pull", "door_grip_pull", 1, "On: hold grip with your hand on a door to hold it and pull it towards you. Off: grip on a door does nothing.");
-    num("doors", "Push strength", "door_push_k", 0.5f, 0.05f, 2, 0.05f, "%.2f", "How much of your hand's speed goes into the door. More: doors swing faster and further. Less: gentler.");
-    num("doors", "Pull follow", "door_drag_gain", 10, 1, 40, 1, "%.0f", "With grip held: how tightly the door follows your hand. More: snappier. Less: softer, heavier feel.");
+    tog("doors", "Grab doors", "door_grip_pull", 1, "On: with your hand on a door (the handle), grab it and it swings with your hand until you let go of grip. A shut door (fridge, microwave) opens only this way. Off: grabbing a door does nothing.");
+    num("doors", "Push strength", "door_push_k", 1, 0.05f, 2, 0.05f, "%.2f", "1 = a pushed door moves exactly as fast as your hand. More: doors fly further. Less: doors feel heavier.");
+    num("doors", "Pull follow", "door_drag_gain", 12, 1, 40, 1, "%.0f", "With grip held: how tightly the door follows your hand. More: snappier. Less: softer, heavier feel.");
     link("doors", "Fine tuning", "doors_fine", "Touch distance, slowest and fastest push, and when a held door lets go.");
     tog("doors", "Locked sound", "door_locked_sound", 1, "On: pushing a locked door plays the game's own locked sound.");
     tog("doors", "Heavy doors", "door_heavy", 1, "On: heavy doors (cremator door, village gate) can be pushed by hand too. Off: those keep the game's E.");
     tog("doors", "Vibrate", "door_haptic", 0, "A short buzz when your hand first touches a door.");
     pct("doors", "Vibration strength", "door_haptic_amp", 0.25f, "Strength of the door touch buzz.");
-    link("doors", "Sliding doors", "slide", "Sliding base doors: touch a red handle in the middle of the door and press grip to open it.");
+    link("doors", "Sliding doors", "slide", "Sliding base doors: touch a red handle in the middle of the door and press grip + trigger to open it.");
     { Row& r = tog("doors", "Log doors", "door_log", 1, "Writes door touches, pushes and locks to the log (for bug reports)."); r.dev = true; }
 
     page("doors_fine", "Door fine tuning", "doors");
@@ -336,6 +338,9 @@ inline void build_rows(Menu& m) {
     num("doors_fine", "Slowest push", "door_min_speed", 8, 0, 100, 1, "%.0f cm/s", "Hand moves slower than this don't push, so resting a hand on a door leaves it. Less: the gentlest touch moves it.");
     num("doors_fine", "Fastest push", "door_max_speed", 400, 50, 2000, 25, "%.0f cm/s", "Caps how fast a push counts, so a tracking jump can't slam a door. More allows harder shoves.");
     num("doors_fine", "Let go distance", "door_break_cm", 35, 5, 100, 1, "%.0f cm", "With grip held: if the door gets this far from your hand (blocked), it lets go.");
+    tog("doors_fine", "Grab needs trigger", "door_grab_trigger", 1, "Old control scheme only (New always uses grip + trigger). On: grab a door with grip + trigger together. Off: grip alone grabs it.");
+    num("doors_fine", "Grab distance", "door_grab_cm", 8, 1, 25, 1, "%.0f cm", "How close your palm must be to a door (its handle) to grab it.");
+    tog("doors_fine", "Touch opens shut doors", "door_touch_unlatch", 0, "On: touching a latched door (fridge, microwave, fire door) frees it so a push swings it. Off: a shut door stays shut until you grab it, so it can't bounce back open while you close it.");
 
     // ---- collision (collide_game.hpp): hands/head stop at walls, shove/punch
     page("coll", "Collision", "main");
@@ -362,15 +367,22 @@ inline void build_rows(Menu& m) {
 
     // ---- climbing (climb.hpp / climb_game.hpp): grip a ledge, pull the body, the game's own climb over the top
     page("climb", "Climbing", "main");
-    tog("climb", "Climbing", "climb_on", 1, "On: a hand on a ledge (or the top of something) + grip holds you; pull down to go up, both hands work. Off: grip never climbs.");
-    choice("climb", "What you can grab", "climb_where", 0, {"Ledges and tops", "Any surface"}, "Ledges and tops: only edges and top surfaces, like real climbing. Any surface: flat walls too (Climbey style).");
-    tog("climb", "Climb over at the top", "climb_mantle", 1, "On: letting go of a ledge top lifts you onto it with the game's own climb (same energy cost, not when too tired). Off: you just drop.");
-    num("climb", "Grab reach", "climb_reach_cm", 6, 1, 20, 0.5f, "%.1f cm", "How close the palm must be to a surface to grab it. More: grabs from further away.");
-    num("climb", "Steepest ledge", "climb_slope_deg", 60, 10, 85, 5, "%.0f deg", "How steep a top can be and still count as a ledge (0 = flat). More: slopes count too.");
-    num("climb", "Throw strength", "climb_fling", 1, 0, 2, 0.1f, "%.1f x", "How much of your speed you keep when you let go (pulling hard then letting go throws you). 0: drop straight down.");
-    num("climb", "Fastest throw", "climb_fling_max", 350, 0, 1000, 25, "%.0f cm/s", "Top speed a let-go can throw you. Less: safer landings.");
-    num("climb", "Lose grip at", "climb_let_go_cm", 60, 20, 150, 5, "%.0f cm", "If your body can't follow (blocked) and the hand gets this far from where it holds, that hand lets go.");
-    { Row& r = tog("climb", "Log climbing", "climb_log", 1, "Writes grips, let-gos and the game's climb to the log (for bug reports)."); r.dev = true; }
+    choice("climb", "Climbing style", "climb_style", 0, {"VR climbing", "Vanilla climbing"}, "VR climbing: grip + trigger on real holds (tops, ledge edges, pipes, rails, rungs) with your hands and pull yourself up; the game's double-jump climb is off. Vanilla climbing: hand climbing off, the game's double-tap jump climbs as normal.");
+    tog("climb", "Climb over at the top", "climb_mantle", 1, "On: letting go of a ledge top or edge lifts you onto it if there is room (costs energy like the game's climb, not when too tired). Off: you just drop.");
+    num("climb", "Energy per second, one hand", "climb_cost_one", 0.10f, 0, 2, 0.01f, "%.2f /s", "Energy (sleep bar) used each second you hang on one hand. More: tires you faster. Under 15 energy you can't grab new holds.");
+    num("climb", "Energy per second, two hands", "climb_cost_two", 0.05f, 0, 2, 0.01f, "%.2f /s", "Energy used each second you hang on both hands. More: tires you faster.");
+    num("climb", "Energy per climb-over", "climb_over_cost", 0.5f, 0, 5, 0.1f, "%.1f", "Energy a climb-over costs (the game's own climb costs 0.5).");
+    link("climb", "Climbing fine tuning", "climb_tune", "Grab reach, ledge edges, thin parts, slopes, climb-over speed, throw and lose-grip distances.");
+    { Row& r = tog("climb", "Log climbing", "climb_log", 1, "Writes grips, let-gos, energy and climb-overs to the log (for bug reports)."); r.dev = true; }
+    page("climb_tune", "Climbing fine tuning", "climb");
+    num("climb_tune", "Grab reach", "climb_reach_cm", 6, 1, 20, 0.5f, "%.1f cm", "How close the palm must be to a surface to grab it. More: grabs from further away.");
+    num("climb_tune", "Ledge edge reach", "climb_edge_cm", 25, 0, 60, 5, "%.0f cm", "Hand on the side of a wall or box: grips its top edge if the top is this close above the palm. 0: only the top itself.");
+    num("climb_tune", "Thin part grip", "climb_thin_cm", 12, 0, 30, 1, "%.0f cm", "Parts thinner than this can be wrapped by the hand (pipes, rails, fence bars, ladder rungs, shelf boards). 0: off.");
+    num("climb_tune", "Steepest ledge", "climb_slope_deg", 60, 10, 85, 5, "%.0f deg", "How steep a top can be and still count as a ledge (0 = flat). More: slopes count too.");
+    num("climb_tune", "Climb-over time", "climb_over_ms", 400, 100, 2000, 50, "%.0f ms", "How long lifting you onto a ledge takes. Less: faster.");
+    num("climb_tune", "Throw strength", "climb_fling", 1, 0, 2, 0.1f, "%.1f x", "How much of your speed you keep when you let go (pulling hard then letting go throws you). 0: drop straight down.");
+    num("climb_tune", "Fastest throw", "climb_fling_max", 350, 0, 1000, 25, "%.0f cm/s", "Top speed a let-go can throw you. Less: safer landings.");
+    num("climb_tune", "Lose grip at", "climb_let_go_cm", 60, 20, 150, 5, "%.0f cm", "If your body can't follow (blocked) and the hand gets this far from where it holds, that hand lets go.");
 
     // ---- switches (switches.hpp / switch_game.hpp): light switches and buttons pressed by touch, the game's own Use
     page("switches", "Switches", "main");
@@ -391,7 +403,7 @@ inline void build_rows(Menu& m) {
 
     // ---- sliding base doors (slide.hpp / slide_game.hpp): red handle + grip = the game's Open
     page("slide", "Sliding doors", "doors");
-    tog("slide", "Grip on handle opens", "slide_on", 1, "On: touch a red handle in the middle of a sliding base door with either hand and press grip: the door opens (the game's own Open, so power, locks and jams still apply). While on, the hand whose grip is the game's Use only opens a closed sliding door from its handle, not from anywhere you look. Off: use E as in the flat game.");
+    tog("slide", "Grip on handle opens", "slide_on", 1, "On: touch a red handle in the middle of a sliding base door with either hand and press grip + trigger: the door opens (the game's own Open, so power, locks and jams still apply). While on, the hand whose grip is the game's Use only opens a closed sliding door from its handle, not from anywhere you look. Off: use E as in the flat game.");
     num("slide", "Reach", "slide_reach_cm", 5, 1, 30, 1, "%.0f cm", "How close your palm or fingertip must be to the handle. More: works from further away.");
     num("slide", "Handle width", "slide_half_w_cm", 5, 2, 100, 1, "%.0f cm", "How far left and right of the middle of the door counts as the handle.");
     num("slide", "Handle bottom", "slide_low_cm", 115, 0, 250, 5, "%.0f cm", "Lowest point of the handle, measured up from the bottom of the door.");
@@ -401,6 +413,8 @@ inline void build_rows(Menu& m) {
     { Row& r = tog("slide", "Log sliding doors", "slide_log", 1, "Writes handle touches and opens to the log (for bug reports)."); r.dev = true; }
 
     // ---- eating mod (eat.hpp / eat_game.hpp): food held at the mouth = the game's Use (a bite)
+    page("drone", "Delivery drone", "main");
+    tog("drone", "Trigger opens the drone", "drone_trigger_open", 1, "On: aim at the delivery drone with empty hands and pull the trigger: its inventory opens (the game's Open action). Off: the trigger is a plain left click, which the game answers with 'error no interface'. With an item in your inventory hand the trigger always loads it into the drone.");
     page("eat", "Eating", "main");
     tog("eat", "Eat at the mouth", "eat_on", 1, "On: hold food in your hand and bring it to your mouth: you take a bite (the game's own eating, same as Use). Off: eat the flat way.");
     num("eat", "Mouth reach", "eat_mouth_cm", 10, 2, 40, 1, "%.0f cm", "How close the food must come to your mouth. More: bites start further from the face.");
@@ -459,7 +473,7 @@ inline void build_rows(Menu& m) {
     pct("broompose", "Right Ring", "grab_broom_curl_r_ring", 0.85f, "Right hand holding the broom: how far the ring curls. 100 % = fully closed, 0 = straight. Live.");
     pct("broompose", "Right Pinky", "grab_broom_curl_r_pinky", 0.85f, "Right hand holding the broom: how far the pinky curls. 100 % = fully closed, 0 = straight. Live.");
     page("tear", "Tearing packets", "main");
-    tog("tear", "Tear with both hands", "tear_on", 1, "On: hold a packet (MRE, medkit pack) in one hand, grip it with the other hand and pull your hands apart: it stretches, then rips and the contents fall out. Off: open it the flat way.");
+    tog("tear", "Tear with both hands", "tear_on", 1, "On: hold a packet (MRE, medkit pack) in one hand, grip + trigger it with the other hand and pull your hands apart: it stretches, then rips and the contents fall out. Off: open it the flat way.");
     num("tear", "Second hand reach", "tear_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your free hand must be to the packet for its grip to take hold of it.");
     num("tear", "Pull distance", "tear_pull_cm", 12, 2, 60, 1, "%.0f cm", "How far further apart your hands must go (from where they were when you took hold) to stretch it fully.");
     num("tear", "Resistance time", "tear_hold_ms", 900, 0, 5000, 50, "%.0f ms", "How long you must keep it fully stretched before it gives way. Easing off makes it build back up.");
@@ -481,15 +495,15 @@ inline void build_rows(Menu& m) {
 
     // ---- drive box lid mod (lid.hpp / lid_game.hpp): grip on the lid takes it off, let go on the box puts it back
     page("lid", "Drive box lids", "main");
-    tog("lid", "Take lids off by hand", "lid_on", 1, "On: grip a closed drive box on its lid and the lid comes off into that hand; grip it lower down and you pick up the whole box. Works with the box on the floor or in your other hand. Let go of a lid on top of an open box to put it back. Off: open boxes the flat way.");
-    num("lid", "Lid reach", "lid_reach_cm", 6, 0, 30, 1, "%.0f cm", "How far your palm may be outside the box's top (beside or above it) and still grab the lid.");
+    tog("lid", "Take lids off by hand", "lid_on", 1, "On: grip + trigger a closed drive box on its lid and the lid comes off into that hand; grip it lower down and you pick up the whole box. Works with the box on the floor or in your other hand. Let go of a lid on top of an open box to put it back. Off: open boxes the flat way.");
+    num("lid", "Lid reach", "lid_reach_cm", 13, 0, 30, 1, "%.0f cm", "How far your palm may be outside the box's top (beside or above it) and still grab the lid.");
     num("lid", "Lid depth", "lid_band_cm", 4, 0, 20, 1, "%.0f cm", "How far down from the top of the box a grip still takes the lid. Lower than this, the grip picks up the box.");
     num("lid", "Put-back distance", "lid_put_cm", 10, 0, 40, 1, "%.0f cm", "How close to an open box's top the lid must be when you let go of it to go back on.");
     { Row& r = tog("lid", "Log lids", "lid_log", 1, "Writes each lid taken off or put back, with distances, to the log (for bug reports)."); r.dev = true; }
 
     // ---- world notes mod (notes.hpp / notes_game.hpp): note text printed on the paper, held or nearby
     page("notes", "Notes", "main");
-    tog("notes", "Grab notes (no reading menu)", "notes_pickup", 1, "On: grip on a one-page note picks it up, also from a wall, and never opens the reading menu. Notes with more pages still open it. Off: as in the flat game.");
+    tog("notes", "Grab notes (no reading menu)", "notes_pickup", 1, "On: grip + trigger on a one-page note picks it up, also from a wall, and never opens the reading menu. Notes with more pages still open it. Off: as in the flat game.");
     tog("notes", "Text on paper", "notes_on", 1, "On: notes, papers, clipboards and notebooks near you (and the one you hold) show their page printed on the paper. Off: paper looks as in the flat game.");
     num("notes", "Show within", "notes_range_cm", 200, 0, 1000, 25, "%.0f cm", "Notes this close to your head show their text without picking them up. 0: only the note in your hand.");
     num("notes", "Most notes at once", "notes_max", 6, 1, 16, 1, "%.0f", "How many notes show their text at the same time (nearest first, the held one always). Less: lighter on the computer.");
@@ -511,13 +525,13 @@ inline void build_rows(Menu& m) {
 
     // ---- hand pickup + pull mod (grab.hpp / grab_game.hpp, votv_hand_aim.lua look-ray lock)
     page("grab", "Hand pickup", "main");
-    tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
+    tog("grab", "Hand pickup", "grab_on", 1, "On: hold grip + trigger with your hand on a loose object to hold it, let go to drop or throw it. Off: grip is the game's E as before.");
     num("grab", "Reach", "grab_reach_cm", 10, 2, 40, 1, "%.0f cm", "How close your palm must be to an object for the grip to pick it up. More grabs from further away.");
-    link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip and flick your wrist: it flies to your hand.");
+    link("grab", "Pull far objects", "grab_pull", "Aim your palm at an object, hold grip + trigger and flick your wrist: it flies to your hand.");
     link("grab", "Held object", "grab_hold", "Move and turn what you hold in your hand, and choose the hand's pose. For every object, live.");
     link("grab", "Shoulder backpack", "grab_stash", "Let go of a held object over either shoulder to put it in your backpack.");
     link("grab", "Both hands", "grab_hands", "Pick up and pull with either hand, hold an object with both hands, swap hands.");
-    link("grab", "Heavy objects", "grab_heavy", "Drag big objects by gripping them, lift them by a corner, push the scrap box by its handles.");
+    link("grab", "Heavy objects", "grab_heavy", "Grip + trigger on a big object: its side pushes/pulls and turns it, its top lifts it, a scrap box handle pushes it.");
     tog("grab", "Vibrate", "grab_haptic", 1, "A short buzz when an object is locked for a pull, grabbed and caught.");
     pct("grab", "Vibration strength", "grab_haptic_amp", 0.35f, "Strength of the pickup buzz.");
     { Row& r = num("grab", "Key tap length", "grab_tap_ms", 60, 20, 300, 10, "%.0f ms", "How long the mod holds the game's use key for a pick-up or drop."); r.dev = true; }
@@ -525,14 +539,20 @@ inline void build_rows(Menu& m) {
 
     page("grab_heavy", "Heavy objects", "grab");
     tog("grab_heavy", "Move heavy objects", "grab_heavy", 1, "On: grip a big object (crates, scrap box) to move it while you hold grip; let go to drop it. Off: grip is the game's E as before.");
-    num("grab_heavy", "Corner size", "grab_heavy_corner_cm", 15, 2, 60, 1, "%.0f cm", "Grip this close to a corner lifts the object from that corner (the game's Shift+E). Further in drags it along the floor (the game's E). More = bigger corners.");
+    num("grab_heavy", "Top lifts within", "grab_heavy_top_cm", 15, 2, 60, 1, "%.0f cm", "Grab a heavy object this close to its top and you lift it; lower on its side you push/pull and turn it. Cart handles always push.");
+    num("grab_heavy", "Lift strength", "grab_heavy_lift", 10000, 500, 50000, 500, "%.0f", "How hard your hand lifts a heavy object (grip + trigger anywhere except a cart handle). 10000 = as strong as carrying a small item. Less = it sags and drags.");
     num("grab_heavy", "Cart handle reach", "grab_cart_reach_cm", 12, 2, 40, 1, "%.0f cm", "How close your palm must be to a scrap box handle to push it. Elsewhere on the box lifts it. More = handles grab from further away.");
     num("grab_heavy", "Handle in from end", "grab_cart_handle_in", 4, -20, 30, 0.5f, "%.1f cm", "Where the handle bar is: how far in from the box's front/back end. More = further in towards the middle.");
     num("grab_heavy", "Handle below top", "grab_cart_handle_down", 4, -20, 40, 0.5f, "%.1f cm", "Where the handle bar is: how far below the box's top. More = lower.");
+    num("grab_heavy", "Handle grab height", "grab_cart_handle_up", 10, 0, 40, 1, "%.0f cm", "How far above the handle bar your hand still grabs it; your hand stays at that height. More = grab higher.");
+    tog("grab_heavy", "Turn with hands", "grab_cart_steer", 1, "On: a pushed/dragged heavy object turns with your hands (twist one hand, or move both hands like a cart) and with the right stick turn. Off: it keeps facing one way.");
+    num("grab_heavy", "One-hand speed", "grab_heavy_one_pct", 80, 10, 100, 5, "%.0f %%", "Walking speed while pushing or pulling a heavy object with one hand, as % of the game's heavy-drag speed. Two hands always get the game's full speed.");
     tog("grab_heavy", "Hands stick to handles", "grab_cart_pin", 1, "On: a hand gripping a scrap box handle stays on the handle (like the ATV handlebars). Off: the hand follows your controller.");
-    cm("grab_heavy", "Stuck hand forward / back", "grab_cart_hand_x", 0, "Moves a hand stuck on a handle along its fingers (more = forward). Live.");
-    cm("grab_heavy", "Stuck hand right / left", "grab_cart_hand_y", 0, "Moves a hand stuck on a handle sideways (more = to the hand's right). Live.");
-    cm("grab_heavy", "Stuck hand up / down", "grab_cart_hand_z", 0, "Moves a hand stuck on a handle towards the back of the hand (more) or the palm (less). Live.");
+    link("grab_heavy", "Stuck hand position", "grab_heavy_hand", "Fine-tune where a hand sits when it is stuck on a cart handle.");
+    page("grab_heavy_hand", "Stuck hand position", "grab_heavy");
+    cm("grab_heavy_hand", "Stuck hand forward / back", "grab_cart_hand_x", 0, "Moves a hand stuck on a handle along its fingers (more = forward). Live.");
+    cm("grab_heavy_hand", "Stuck hand right / left", "grab_cart_hand_y", 0, "Moves a hand stuck on a handle sideways (more = to the hand's right). Live.");
+    cm("grab_heavy_hand", "Stuck hand up / down", "grab_cart_hand_z", 0, "Moves a hand stuck on a handle towards the back of the hand (more) or the palm (less). Live.");
 
     page("grab_hold", "Held object", "grab");
     num("grab_hold", "Held distance", "grab_hold_cm", 8, 0, 40, 0.5f, "%.1f cm", "How far in front of the controller a held object sits. More holds it further out of the hand.");
@@ -561,10 +581,10 @@ inline void build_rows(Menu& m) {
 
     page("grab_hands", "Both hands", "grab");
     tog("grab_hands", "Either hand", "grab_either_hand", 1, "On: both hands pick up and pull objects. Off: only your main hand does; the other grip is just the button layer.");
-    tog("grab_hands", "Hold with both hands", "grab_two_hand", 1, "On: while one hand holds an object, grip it with the other hand too and both hands move and turn it. Let go with the first hand and the other hand keeps it (swap hands).");
+    tog("grab_hands", "Hold with both hands", "grab_two_hand", 1, "On: while one hand holds an object, grip + trigger it with the other hand too and both hands move and turn it. Let go with the first hand and the other hand keeps it (swap hands).");
     num("grab_hands", "Second hand reach", "grab_two_reach_cm", 12, 2, 40, 1, "%.0f cm", "How close the second palm must be to the held object for its grip to join. More joins from further away.");
     tog("grab_hands", "Second object", "grab_second", 1, "On: while one hand carries something, the other hand can pick up or pull a second object. Put things on a held tray or plate and they rest on it (tilt it and they slide off).");
-    tog("grab_hands", "Catch thrown objects", "grab_catch", 1, "On: close your hand as something flies at it (one you threw too) and you catch it. Off: only objects already at your palm when you grip are picked up.");
+    tog("grab_hands", "Catch thrown objects", "grab_catch", 1, "On: close your hand (grip + trigger) as something flies at it (one you threw too) and you catch it. Off: only objects already at your palm when you grip are picked up.");
     num("grab_hands", "Catch wait", "grab_catch_ms", 400, 50, 2000, 50, "%.0f ms", "How long a closed hand keeps waiting for a flying object to arrive. More lets you close the hand earlier.");
     { Row& r = num("grab_hands", "Catch reach ahead", "grab_catch_ahead_ms", 30, 0, 200, 5, "%.0f ms", "A fast object this close to your palm in time counts as in your hand (so it can't slip through between frames)."); r.dev = true; }
     tog("grab_hands", "Use from afar", "grab_far_use", 0, "Off: grip only uses what your hand touches (doors, switches, buttons). On: grip uses whatever the hand points at, up to 2 m away (old way).");
@@ -572,7 +592,7 @@ inline void build_rows(Menu& m) {
 
     // ---- body slots + inventory bag (bag.hpp / bag_game.hpp, votv_bag.lua)
     page("slots", "Body slots and bag", "main");
-    tog("slots", "Inventory bag", "bag_on", 1, "On: put an empty hand at the bag's body slot and grip: the bag comes out and your inventory opens over it. Grip with the bag back at its slot to put it away. Letting go of the grip never drops it. Off: no bag (Y still opens the inventory).");
+    tog("slots", "Inventory bag", "bag_on", 1, "On: put an empty hand at the bag's body slot and press grip + trigger: the bag comes out and your inventory opens over it. Grip + trigger with the bag back at its slot to put it away. Letting go of the grip never drops it. Off: no bag (Y still opens the inventory).");
     choice("slots", "Left shoulder", "bslot_lsh", 1, {"Nothing", "Bag"}, "What you take from over your left shoulder. Letting go of a held object over either shoulder still puts it in your inventory, whatever is set here.");
     choice("slots", "Right shoulder", "bslot_rsh", 0, {"Nothing", "Bag"}, "What you take from over your right shoulder. Letting go of a held object over either shoulder still puts it in your inventory, whatever is set here.");
     choice("slots", "Left hip", "bslot_lhip", 0, {"Nothing", "Bag"}, "What you take from your left hip.");
@@ -628,7 +648,7 @@ inline void build_rows(Menu& m) {
     page("haunt_lim", "Haunt: limits", "haunt");
     num("haunt_lim", "Fear budget", "haunt.budget_max", 10, 2, 40, 1, "%.0f pts", "Shared points for scares (small ones cost 1, big ones more). More: more scares in a row before it runs out.");
     num("haunt_lim", "Seconds per point", "haunt.budget_refill", 260, 30, 1200, 10, "%.0f s", "How fast the budget refills: one point every this many seconds (260 s = 4 min 20 s). More: slower, fewer scares.");
-    link("haunt_lim", "Budget rules", "haunt_rules", "Gap between big scares, sleep refill, nights in a row, quiet debt.");
+    link("haunt_lim", "Budget rules", "haunt_rules", "Gap between big scares, sleep refill, nights in a row, quiet debt, scares that wait while you sleep.");
     num("haunt_lim", "Max scares per minute", "haunt.per_minute", 6, 1, 20, 1, "%.0f", "Hard cap on scares in any minute.");
     num("haunt_lim", "Max items at once", "haunt.spawn_max", 20, 1, 50, 1, "%.0f", "Item scares stop while this many placed items are still lying around.");
     num("haunt_lim", "Sounds nearest", "haunt.snd_near", 2, 1, 20, 1, "%.0f m", "Closest a random scare sound can play. Each sound picks a random distance between nearest and farthest.");
@@ -643,6 +663,9 @@ inline void build_rows(Menu& m) {
     tog("haunt_rules", "Nights in a row refill more", "haunt.sleep_streak", 1, "On: sleeping through several nights in a row gives back more each time: half of the missing points the first night, 65 % the second, 80 % from the third. A night you stay up starts again at half. Off: always half.");
     num("haunt_rules", "Quiet debt after", "haunt.quiet_min", 60, 0, 240, 10, "%.0f min", "After this long with no scare at all, the fear budget keeps filling past its maximum (see extra points), so friends can chain big scares. 0 = off.");
     num("haunt_rules", "Quiet debt extra points", "haunt.quiet_extra", 4, 1, 20, 1, "%.0f pts", "How far past the fear budget it can fill after a quiet stretch (10 + 4 = 14). Extra points stay until spent.");
+    tog("haunt_rules", "Scares wait while asleep/paused", "haunt.queue_on", 1, "On: a friend's scare that comes while you sleep, the game is paused or you use a screen waits and plays when that is over (one every 5-10 s). Off: it is refused.");
+    num("haunt_rules", "Waiting scares at most", "haunt.queue_max", 5, 1, 20, 1, "%.0f", "How many friends' scares can wait at once. More are refused.");
+    num("haunt_rules", "Waiting scares kept", "haunt.queue_min", 10, 1, 120, 1, "%.0f min", "A waiting scare older than this is dropped instead of played.");
 
     page("haunt_fx", "Haunt: scare types", "haunt");
     tog("haunt_fx", "Scare 1: sounds", "haunt.fx_sound", 1, "On: whispers, footsteps, screams, laughs from around you. Off: none.");
@@ -691,6 +714,35 @@ inline void build_rows(Menu& m) {
     tog("haunt_fx4", "Scare 36", "haunt.fx_eyes", 1, "On: this scare type can happen. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
     tog("haunt_fx4", "Scare 37", "haunt.fx_presence", 1, "On: this scare type can happen. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
     tog("haunt_fx4", "Scare 38", "haunt.fx_fog_hunt", 1, "On: this scare type can happen. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
+    link("haunt_fx4", "Scare types 39-43", "haunt_fx5", "Scare types 39 to 43.");
+
+    page("haunt_fx5", "Haunt: scare types 39-43", "haunt_fx4");
+    tog("haunt_fx5", "Scare 39", "haunt.fx_atv_light", 1, "On: this ATV scare can happen while you ride. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
+    tog("haunt_fx5", "Scare 40", "haunt.fx_atv_moved", 1, "On: this ATV scare can happen while you are far from your ATV. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
+    tog("haunt_fx5", "Scare 41", "haunt.fx_atv_engine", 1, "On: this ATV scare can happen while you ride. Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
+    tog("haunt_fx5", "Scare 42", "haunt.fx_interference", 1, "On: this scare type can happen (friends only, never random). Off: never. (What it is: docs/SCARES.md in the Haunt folder, spoilers.)");
+    tog("haunt_fx5", "Scare 43: Asmongold", "haunt.fx_asmongold", 1, "On: friends can send 1 to 5 roaches near you. Off: never.");
+    link("haunt_fx5", "Scare 42 settings", "haunt_s42", "Distances, look times, static volume and progress of scare 42.");
+
+    page("haunt_s42", "Haunt: scare 42", "haunt_fx5");
+    num("haunt_s42", "Progress", "haunt.interf_stage", 0, 0, 10, 1, "%.0f", "How far scare 42 has come: 0 = farthest. Goes up by one each time you actually notice it. Set to 0 (or press Reset progress) to start over.");
+    act("haunt_s42", "Reset progress", kActHauntTest + 44, "Sets the progress back to 0 now.");
+    num("haunt_s42", "Auto reset after", "haunt.interf_reset_h", 2, 0, 24, 1, "%.0f h", "Progress goes back to 0 when scare 42 was not noticed for this many hours (also while the game is closed). 0 = never.");
+    num("haunt_s42", "First distance", "haunt.interf_far", 40, 10, 80, 1, "%.0f m", "How far away it starts at progress 0.");
+    num("haunt_s42", "Closest distance", "haunt.interf_near", 6, 3, 30, 1, "%.0f m", "The closest it ever gets (last step).");
+    num("haunt_s42", "Steps to closest", "haunt.interf_steps", 5, 1, 10, 1, "%.0f", "How many times you must notice it before it reaches the closest distance.");
+    num("haunt_s42", "Look time far", "haunt.interf_look_far", 4, 0.5, 15, 0.5f, "%.1f s", "At progress 0: how long you can look at it before it is gone.");
+    num("haunt_s42", "Look time close", "haunt.interf_look_near", 2, 0.5, 15, 0.5f, "%.1f s", "At the last step: how long you can look at it before it is gone.");
+    link("haunt_s42", "More scare 42 settings", "haunt_s42b", "Static volume, how long it stays unseen, indoors, sting, moving.");
+
+    page("haunt_s42b", "Haunt: scare 42 (more)", "haunt_s42");
+    num("haunt_s42b", "Static start volume", "haunt.interf_vol_start", 0.1, 0, 1, 0.05f, "%.2f", "How loud the noise is while you have not looked yet.");
+    num("haunt_s42b", "Static max volume", "haunt.interf_vol_max", 1, 0.1, 2, 0.1f, "%.1f", "How loud the noise gets while you keep looking.");
+    num("haunt_s42b", "Gone if unseen after", "haunt.interf_unseen", 90, 20, 300, 10, "%.0f s", "If you never notice it, it leaves after this long (progress does not go up).");
+    tog("haunt_s42b", "Indoors too", "haunt.interf_indoors", 1, "On: it can also appear inside, in your room or the next one. Off: only when you are outside.");
+    tog("haunt_s42b", "Sting when seen close", "haunt.interf_sting", 1, "On: from progress 2, the jump sting plays the moment you first see it (within 15 m). Off: silent apart from the noise.");
+    tog("haunt_s42b", "Moves once when unseen", "haunt.interf_move", 1, "On: from progress 3, after you saw it and looked away, it stands somewhere else, a bit closer. Off: it stays put.");
+    choice("haunt_s42b", "Look", "haunt.interf_look", 0, {"Model", "Stand-in"}, "Model: the tall figure model, built in the game like a 3D-printed model. Stand-in: the game's own shadow figure, a bit taller (use it if the model looks wrong).");
 
     page("haunt_flick", "Haunt: flicker, items", "haunt");
     choice("haunt_flick", "Flicker style", "haunt.flicker_mode", 0, {"Random", "Blinks", "Blackout", "Dying light"}, "Random: one of the three each time. Blinks: lights blink a few times, each off for a different length. Blackout: lights go out for a few seconds (sometimes a bulb sparks first). Dying light: blinks, a blackout, then weak blinks back on.");
@@ -703,6 +755,7 @@ inline void build_rows(Menu& m) {
     num("haunt_flick", "Items vanish to", "haunt.items_gone_max", 60, 0, 240, 5, "%.0f min", "Longest time before a placed item disappears. 0 = placed items stay.");
     num("haunt_flick", "Scare 11 shortest", "haunt.power_min", 5, 2, 60, 1, "%.0f s", "Shortest time scare 11 lasts. Each time picks a random length between shortest and longest.");
     num("haunt_flick", "Scare 11 longest", "haunt.power_max", 20, 2, 120, 1, "%.0f s", "Longest time scare 11 lasts.");
+    tog("haunt_flick", "Scare 36 power-off sound", "haunt.eyes_power_snd", 1, "On: when scare 36 puts the lights out, you hear the same sound the base makes when its power goes out. Off: silent.");
 
     // Tests fire 3 s after the press, with fixed placement (normal scares are random). Ids: haunt_link.hpp kTests.
     page("haunt_test", "Haunt: test scares", "haunt");
@@ -752,6 +805,14 @@ inline void build_rows(Menu& m) {
     act("haunt_test4", "Test scare 36", kActHauntTest + 37, "Fires 3 s after pressing, so you can close the menu first. Needs lights on near you.");
     act("haunt_test4", "Test scare 37", kActHauntTest + 38, "Fires 3 s after pressing, so you can close the menu first.");
     act("haunt_test4", "Test scare 38", kActHauntTest + 39, "Fires 3 s after pressing, so you can close the menu first. Only works in fog.");
+    link("haunt_test4", "Test scares 39 to 43", "haunt_test5", "Scares 39 to 43 (no spoilers).");
+
+    page("haunt_test5", "Haunt: test scares 39-43", "haunt_test4");
+    act("haunt_test5", "Test scare 39", kActHauntTest + 40, "Fires 3 s after pressing. Ride the ATV with its headlights on.");
+    act("haunt_test5", "Test scare 40", kActHauntTest + 41, "Fires 3 s after pressing. Park the ATV and walk at least 5 m away.");
+    act("haunt_test5", "Test scare 41", kActHauntTest + 42, "Fires 3 s after pressing. Ride the ATV; it stops when you stop.");
+    act("haunt_test5", "Test scare 42", kActHauntTest + 43, "Fires 3 s after pressing, at the current progress, behind you. Turn around. Testing never changes the progress.");
+    act("haunt_test5", "Test scare 43: Asmongold", kActHauntTest + 45, "3 roaches near you, 3 s after pressing.");
 
     // View overlays on the eyes (view_overlay_game.hpp, docs/VIEW-OVERLAYS.md)
     page("vov", "View overlays", "main");
@@ -825,9 +886,11 @@ inline void build_rows(Menu& m) {
     page("hud3d_look", "Look-at text", "hud3d");
     tog("hud3d_look", "Text at the object", "hud3d_look", 1, "On: the name and info of what you look at show on a small card at that thing, and leave the flat HUD. Off: they show on the flat HUD as before.");
     tog("hud3d_look", "Hide the square", "hud3d_look_box", 1, "On: the flat HUD's square around what you look at is hidden too (it can't line up in VR). Off: the square stays.");
+    choice("hud3d_look", "Highlight", "hud3d_look_mode", 0, {"Glow", "Vanilla squares", "Both"}, "Glow: what your palm can pull glows (as before). Vanilla squares: the game's corner square around what you look at, drawn in 3D at the object, with its info card on top; no glow. Both: square and glow.");
     num("hud3d_look", "Card size", "hud3d_look_size", 0.2f, 0.05f, 0.6f, 0.01f, "%.2f", "How big the card is for its distance (0.20 = 20 cm wide at 1 m away). More: bigger text.");
     num("hud3d_look", "Up / down", "hud3d_look_up", 10, -30, 60, 1, "%.0f cm", "How far above the point you look at the card sits (minus = below).");
     num("hud3d_look", "Towards you", "hud3d_look_toward", 10, 0, 100, 1, "%.0f cm", "How far the card comes out from the thing towards your eyes, so it isn't hidden inside it.");
+    tog("hud3d_look", "Wall clock day", "hud3d_look_clock", 1, "On: looking at the base's digital wall clock always shows the day number and weekday on the card (Day: 12, Friday), worked out the same way the game does. Off: only what the game's HUD text says.");
 
     page("bag_screen", "Inventory screen", "slots");
     tog("bag_screen", "Open inventory", "bag_open_inv", 1, "On: taking the bag out opens your inventory, putting it back closes it. Off: Y opens it.");
@@ -840,6 +903,7 @@ inline void build_rows(Menu& m) {
     tog("bag_screen", "Y opens inventory", "ctl_y_inventory", 1, "On: the Y button opens and closes your inventory, as before. Off: only the bag does (Y is then free; left grip + Y still zooms).");
     num("bag_screen", "Smoothing", "bag_screen_smooth", 0.1f, 0, 1, 0.05f, "%.2f s", "How gently the screen follows the bag. More: steadier, lags behind more. 0: sticks to the bag exactly.");
     tog("bag_screen", "Face my eyes", "bag_screen_tilt", 1, "On: the screen leans back to face your eyes. Off: it stands upright.");
+    tog("bag_screen", "Y inventory in the world", "hud3d_inv_y", 1, "On: the inventory opened with Y (bag not in hand) sits on a screen in front of you, used with the laser like the one over the bag; Y or Esc closes it. Off: it stays on the flat HUD.");
 
     page("grab_stash", "Shoulder backpack", "grab");
     tog("grab_stash", "Shoulder backpack", "stash_on", 1, "On: hold an object, reach over either shoulder (you feel a buzz) and let go: it goes into your backpack. Off: it just drops there.");
@@ -849,7 +913,7 @@ inline void build_rows(Menu& m) {
     num("grab_stash", "Up / down", "stash_z", -15, -60, 20, 1, "%.0f cm", "How far below your eyes the zones sit (minus is lower).");
 
     page("grab_pull", "Pull far objects", "grab");
-    tog("grab_pull", "Pull", "pull_on", 1, "On: grip while your palm aims at a far object locks it; flick your wrist or pull your hand back and it flies to you. Grip when it arrives to catch it.");
+    tog("grab_pull", "Pull", "pull_on", 1, "On: grip + trigger while your palm aims at a far object locks it; flick your wrist or pull your hand back and it flies to you. Grip + trigger when it arrives to catch it.");
     choice("grab_pull", "Aim with", "pull_palm", 1, {"Pointing", "Palm"}, "Palm: only the object your open palm faces can be pulled. Pointing: the object the controller points at (old way).");
     num("grab_pull", "Palm aim width", "pull_cone_deg", 12, 2, 40, 1, "%.0f deg", "How far off your palm's line an object may be and still be picked. More is easier to hit, less is more precise.");
     num("grab_pull", "Pull range", "pull_range_cm", 200, 50, 200, 10, "%.0f cm", "The farthest object you can pull. 200 cm is as far as the game itself lets you reach.");
@@ -903,6 +967,8 @@ inline void build_rows(Menu& m) {
     { Row& r = choice("turn", "Turn method", "ctl_turn_method", 0, {"Game", "UEVR"}, "Game: the game's own turning (default). UEVR: UEVR's view rotation."); r.dev = true; }
 
     page("buttons", "Buttons and triggers", "main");
+    choice("buttons", "Control scheme", "ctl_scheme", 1, {"Old", "New"}, "New: grip alone is the game's interact (E: sit, use, open), grip + trigger is every hands-on grab (pick up, pull, catch, doors, handles, climbing, lids, carts, tearing, flashlight holster, bag). Old: grip does both, as before.");
+    num("buttons", "Grip+trigger window", "ctl_phys_window_ms", 150, 0, 500, 10, "%.0f ms", "New scheme: a trigger pulled this soon after the grip still counts as grip + trigger. The game's interact waits this long after a plain grip. Less: faster interact, the trigger must come sooner.");
     pct("buttons", "Trigger press", "ctl_trigger_press", 0.55f, "How far a trigger must be pulled to count as pressed.");
     pct("buttons", "Trigger release", "ctl_trigger_release", 0.35f, "How far a trigger must come back to count as released.");
     num("buttons", "Menu button hold", "ctl_menu_hold_ms", 1000, 300, 3000, 100, "%.0f ms", "Holding the menu button this long recentres the view; a short press opens the pause menu.");
@@ -913,6 +979,8 @@ inline void build_rows(Menu& m) {
     // ---- terminal controls (terminals.hpp, mapper.hpp term_keys)
     page("terms", "Terminal controls", "main");
     tog("terms", "Terminal controls", "term_on", 1, "On: while you sit at a computer or panel, the buttons below send keys (for example A = Enter). Off: buttons do what they do when walking around.");
+    tog("terms", "Main computer laser", "pc_laser", 1, "On: at the main (middle) computer, while your hands are not on its keyboard, your right hand is a laser on its screen: the game's cursor follows it, trigger = click, stick up/down = scroll. Put the controllers down to type: the laser goes away.");
+    num("terms", "Main computer laser reach", "pc_laser_reach", 200, 50, 400, 10, "%.0f cm", "How far from the screen the laser still works.");
     {
         std::vector<std::string> names;
         for (const auto& k : votv::term::kKeys) names.push_back(k.label);

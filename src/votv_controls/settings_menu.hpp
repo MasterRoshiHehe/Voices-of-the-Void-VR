@@ -58,7 +58,7 @@ struct Store {
         return def;
     }
     // Shipped file with user values put in place (each key once, so first-match and last-match readers agree),
-    // then user keys the shipped file lacks. "uevr." and "marks." keys go to their own targets, not here.
+    // then user keys the shipped file lacks. "uevr.", "marks." and "haunt." keys go to their own targets, not here.
     std::string merged() const {
         std::string out;
         std::set<std::string> done;
@@ -72,7 +72,7 @@ struct Store {
             out += k + "=" + get(k) + "\n";
         }
         for (const auto& [k, v] : user) {
-            if (done.count(k) || k.rfind("uevr.", 0) == 0 || k.rfind("marks.", 0) == 0) continue;
+            if (done.count(k) || k.rfind("uevr.", 0) == 0 || k.rfind("marks.", 0) == 0 || k.rfind("haunt.", 0) == 0) continue;
             out += k + "=" + v + "\n";
         }
         return out;
@@ -101,7 +101,7 @@ inline std::vector<std::string> split_csv(const std::string& s) {
 // ---------------------------------------------------------------- rows and pages
 enum class Kind { Number, Toggle, Choice, Action, Link, Back, Reset };
 
-enum Action { kActNone = 0, kActSaveDefaults, kActRecentre, kActReplace, kActReloadFiles };
+enum Action { kActNone = 0, kActSaveDefaults, kActRecentre, kActReplace, kActReloadFiles, kActTearPreview, kActTearRip, kActMaxFood, kActMaxSleep, kActHauntPanic, kActFlashBattery, kActHauntTest = 200 };   // kActHauntTest + i: haunt::kTests[i]
 
 struct Row {
     std::string group, label, key;   // key: votv_controls.txt key, "uevr.<UEVR mod value>", or "marks.<votv_marks.txt key>"
