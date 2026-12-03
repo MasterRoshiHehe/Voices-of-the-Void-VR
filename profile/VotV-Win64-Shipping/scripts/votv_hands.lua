@@ -15,6 +15,46 @@
 -- no file access): hands_show, hands_x/y/z (extra cm), flash_on, flash_hand (0 left, 1 right), flash_x/y/z (cm),
 -- flash_model. Idle until the controls plugin is seen. Log lines: "[votv-hands]".
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "hands"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hands] " .. tostring(s)) end) end
 
 local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch = 0, hands_yaw = 0, hands_roll = 0, hands_source = 0, hands_bounds = 20, hands_auto_yaw = 90, hands_r_yaw = -90, hands_r_roll = 90, hands_l_yaw = -90, hands_l_roll = -90, hands_style = 1, hands_scale = 1,
@@ -23,11 +63,14 @@ local cfg = { hands_show = 1, hands_x = 0, hands_y = 0, hands_z = 0, hands_pitch
               flash_on = 1, flash_hand = 0, flash_x = 8, flash_y = 0, flash_z = 0, flash_model = 1, flash_model_yaw = 180, flash_intensity = 500, hands_force_mat = 0, hands_mat = 1, flash_copy_game = 1, flash_lens_slot = -1, flash_model_x = -23.3,
               -- body holster, glow, lit lens, self-blind (flashlight thread 2026-11-29; see the block above make_holster)
               flash_holster = 1, flash_holster_x = 12, flash_holster_y = -20, flash_holster_z = -55, flash_holster_pitch = -75,
-              flash_holster_yaw = 0, flash_holster_roll = 0, flash_holster_r = 25, flash_holster_follow = 45, flash_holster_settle = 0.5,
+              flash_holster_yaw = 0, flash_holster_roll = 0, flash_holster_r = 15, flash_holster_follow = 45, flash_holster_settle = 0.5,
               flash_stow_off = 1, flash_glow = 1, flash_glow_int = 150, flash_glow_radius = 30, flash_glow_x = 5, flash_lit = 1,
-              flash_blind = 1, flash_blind_ev = 5, flash_blind_cone = 15, flash_blind_dist = 250, flash_blind_up = 8, flash_blind_down = 1.5 }
+              flash_blind = 1, flash_blind_ev = 5, flash_blind_cone = 15, flash_blind_dist = 250, flash_blind_up = 8, flash_blind_down = 1.5, hand_log_s = 0,
+              -- broom hand placement (votv_controls.dll Broom > Hand position): on top of handsp_* while that hand holds a broom
+              grab_broom_hand_x = 0, grab_broom_hand_y = 0, grab_broom_hand_z = 0, grab_broom_hand_pitch = 0, grab_broom_hand_yaw = 0, grab_broom_hand_roll = 0 }
 local active = false
 local st_grab = nil   -- "grab <side>" from votv_controls.dll: grip pressed at the holster
+local st_broom = nil  -- "<left> <right>" from votv_controls.dll: 1 = that hand holds a broom by its handle
 
 local function parse_cfg(text)
     for k, v in string.gmatch(text, "([%w_]+)%s*=%s*(%-?[%d%.]+)") do
@@ -42,7 +85,8 @@ pcall(function()
     uevr.sdk.callbacks.on_lua_event(function(name, data)
         if name == "votv_cfg" then parse_cfg(tostring(data)); active = true
         elseif name == "votv_ctl" then active = true
-        elseif name == "votv_flash" then st_grab = tostring(data) end
+        elseif name == "votv_flash" then st_grab = tostring(data)
+        elseif name == "votv_broom_hand" then st_broom = tostring(data) end
     end)
 end)
 
@@ -51,7 +95,8 @@ local function find(path)
     local ok, o = pcall(function() return api:find_uobject(path) end)
     return ok and o or nil
 end
-local function struct(path) local c = find(path); return c and StructObject.new(c) or nil end
+local struct_cls = {}   -- optimization pass 2026-12-01: class looked up once, not per call
+local function struct(path) local c = struct_cls[path]; if c == nil then c = find(path); struct_cls[path] = c end; return c and StructObject.new(c) or nil end
 local function vec(x, y, z) local v = struct("ScriptStruct /Script/CoreUObject.Vector"); v.X = x; v.Y = y; v.Z = z; return v end
 local function rot(p, y, r) local v = struct("ScriptStruct /Script/CoreUObject.Rotator"); v.Pitch = p; v.Yaw = y; v.Roll = r; return v end
 
@@ -396,6 +441,13 @@ local function place_poly(side)
             local s, k = math.sin(math.rad(cfg.flash_hold_tilt)), math.cos(math.rad(cfg.flash_hold_tilt))
             c:K2_SetRelativeRotation(kml:MakeRotFromXZ(vec(s, 0, -k), vec(0, m, 0)), false, h, false)
             c:K2_SetRelativeLocation(vec(cfg.flash_hold_x - s * GRIP.x, m * cfg.flash_hold_y - m * GRIP.z, cfg.flash_hold_z + k * GRIP.x), false, h, false)
+        elseif st.broom and st.broom[side] and kml then
+            -- holding a broom (votv_controls.dll): handsp_* plus grab_broom_hand_* (y, yaw, roll mirrored on the left hand).
+            -- The extra turn is applied in the mesh's own axes (ComposeRotators: first the broom turn, then handsp); the dll
+            -- keeps the broom relative to the mesh without it, so the broom turns with the hand.
+            c:K2_SetRelativeLocation(vec(cfg.handsp_x + cfg.grab_broom_hand_x, m * (cfg.handsp_y + cfg.grab_broom_hand_y), cfg.handsp_z + cfg.grab_broom_hand_z), false, h, false)
+            c:K2_SetRelativeRotation(kml:ComposeRotators(rot(cfg.grab_broom_hand_pitch, m * cfg.grab_broom_hand_yaw, m * cfg.grab_broom_hand_roll),
+                rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll)), false, h, false)
         else
             c:K2_SetRelativeLocation(vec(cfg.handsp_x, m * cfg.handsp_y, cfg.handsp_z), false, h, false)
             c:K2_SetRelativeRotation(rot(cfg.handsp_pitch, m * cfg.handsp_yaw, m * cfg.handsp_roll), false, h, false)
@@ -600,7 +652,7 @@ local function update_holster(pawn, delta)
     st.near = eq and hd < cfg.flash_holster_r
     if st.near ~= was then log(string.format("flashlight: hand %s the holster (%.0f cm)", st.near and "at" or "left", hd)) end
     st.diag_t = (st.diag_t or 0) + delta
-    if st.diag_t > 5 and not st.drawn then
+    if cfg.hand_log_s > 0 and st.diag_t > 5 and not st.drawn then
         st.diag_t = 0
         local hl = head_pose(pawn)
         log(string.format("flashlight: holster %.0f cm below the head, hand %.0f cm from it, equipped %s", hl.Z - loc.Z, hd, tostring(eq)))
@@ -835,6 +887,7 @@ end
 
 local diag_t = 0
 local function hand_diag(delta)
+    if cfg.hand_log_s <= 0 then return end
     diag_t = diag_t + delta
     if diag_t < 3 then return end
     diag_t = 0
@@ -853,10 +906,33 @@ local function hand_diag(delta)
     end
 end
 
-uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+-- Sleep (mainGamemode.txt 3AC9..3CD5): the game possesses a playerSleepingPawn_C and shows a fixed camera outside
+-- the base (sleepCam) until wake (421A..4289, back to mainPlayer). Our hands, holster and flashlight model stay on
+-- mainPlayer but UEVR keeps them on the controllers/HMD, so they floated in that view (user 2026-12-01: "I can see my
+-- hands in it"). Hidden while asleep, shown again on wake (the flashlight model and glow redo their own visibility).
+local function set_asleep(on)
+    st.asleep = on
+    local show = not on and cfg.hands_show ~= 0
+    for side = 0, 1 do
+        -- PolyOne: only the mesh (the hand roots can carry our flashlight light, whose visibility sync_light owns)
+        if st.poly[side] ~= nil then pcall(function() st.poly[side]:SetVisibility(show, false) end)
+        elseif st.hands[side] ~= nil then pcall(function() st.hands[side]:SetVisibility(show, true) end) end
+    end
+    if on then
+        for _, k in ipairs({ "torch", "glow", "light" }) do if st[k] ~= nil then pcall(function() st[k]:SetVisibility(false, false) end) end end
+    else
+        st.torch_vis, st.light_on = nil, nil   -- the tick below re-applies the model, light and glow from the game's state
+    end
+    log(on and "sleep: hands, holster and flashlight model hidden (the game shows its sleep camera, the player isn't there)"
+           or "sleep: woke up, hands shown again")
+end
+
+uevr.sdk.callbacks.on_post_engine_tick(perf_wrap("post tick", function(engine, delta)
     if not active then return end
     local ok, err = pcall(function()
         local pawn = api:get_local_pawn(0)
+        local asleep = pawn ~= nil and pawn:get_full_name():find("playerSleepingPawn") ~= nil
+        if asleep ~= (st.asleep == true) and st.pawn ~= nil and UEVR_UObjectHook.exists(st.pawn) then set_asleep(asleep) end
         if pawn == nil or not pawn:get_full_name():find("mainPlayer") then return end
         if pawn ~= st.pawn or not UEVR_UObjectHook.exists(st.pawn) then setup(pawn) end
         -- drop references to anything destroyed (level change, respawn) before using it
@@ -866,6 +942,14 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         -- calibrate each hand copy on the first tick after UEVR placed it
         for side = 0, 1 do
             if st.hands[side] ~= nil and not st.calibrated[side] and st.t > 0.5 then calibrate_hand(side); cfg._dirty = true end
+        end
+        if st_broom ~= nil then   -- which hands hold the broom (votv_controls.dll, on change and every second)
+            local l, r = st_broom:match("(%d) (%d)")
+            st_broom = nil
+            st.broom = st.broom or {}
+            for side, v in pairs({ [0] = l == "1", [1] = r == "1" }) do
+                if (st.broom[side] == true) ~= v then st.broom[side] = v; place_poly(side); log("hands: " .. (side == 1 and "right" or "left") .. " hand " .. (v and "holds the broom: broom hand position on" or "let go of the broom: normal placement")) end
+            end
         end
         if cfg._dirty then cfg._dirty = false; apply_hand_offsets()
             if st.light_state then st.light_state:set_hand(cfg.flash_hand); set_offset(st.light_state, cfg.flash_x, cfg.flash_y, cfg.flash_z)
@@ -892,9 +976,13 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         do local ok2, e2 = pcall(update_blind, pawn, delta); if not ok2 and not st.blind_err then st.blind_err = true; log("glare error " .. tostring(e2)) end end
         pcall(hand_diag, delta)
         -- lit lens: votv_controls.dll loads the material; pick it up by name, keep it referenced in model slot 1
-        if st.torch ~= nil and st.lit_mat == nil and cfg.flash_lit ~= 0 and st.t - (st.lit_t or 0) > 2 then
+        -- Run 2026-12-01_22-14-35 ([votv-perf]): this lookup failed every 2 s for the whole run, and a find_uobject that finds
+        -- nothing walks every object in memory: ~155 ms each time = the 2-second hitch. Now 3 tries, then it stops (logged).
+        if st.torch ~= nil and st.lit_mat == nil and cfg.flash_lit ~= 0 and (st.lit_tries or 0) < 3 and st.t - (st.lit_t or 0) > 2 then
             st.lit_t = st.t
+            st.lit_tries = (st.lit_tries or 0) + 1
             st.lit_mat = find("MaterialInstanceConstant /Game/meshes/flashlight/inst_flashlight_lit.inst_flashlight_lit")
+            if st.lit_mat == nil and st.lit_tries >= 3 then log("flashlight: lit lens material not in memory after 3 lookups; stopped looking (each failed lookup costs a ~155 ms hitch)") end
             if st.lit_mat ~= nil then
                 pcall(function() st.torch:SetMaterial(1, st.lit_mat) end)
                 if st.light_on then pcall(function() st.torch:SetMaterial(0, st.lit_mat) end) end
@@ -922,6 +1010,6 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
     end)
     if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end
-end)
+end))
 
 log("loaded (idle until the controls plugin is seen)")

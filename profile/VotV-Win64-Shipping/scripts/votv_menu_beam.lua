@@ -14,6 +14,46 @@
 --   menu_beam_thick_cm (0.6) beam diameter
 -- Every engine call is inside pcall; state transitions are logged with the prefix "[votv-beam]".
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "menu_beam"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local api = uevr.api
 
 local function log(s)
@@ -32,7 +72,8 @@ end
 local function num(name, default) local v = tonumber(settings[name]); if v == nil then return default end; return v end
 
 local function find(path) local ok, o = pcall(function() return api:find_uobject(path) end); return ok and o or nil end
-local function struct(path) local c = find(path); return c and StructObject.new(c) or nil end
+local struct_cls = {}   -- optimization pass 2026-12-01: class looked up once, not per call
+local function struct(path) local c = struct_cls[path]; if c == nil then c = find(path); struct_cls[path] = c end; return c and StructObject.new(c) or nil end
 local function vec(x, y, z) local v = struct("ScriptStruct /Script/CoreUObject.Vector"); v.X = x; v.Y = y; v.Z = z; return v end
 local function rot(p, y, r) local v = struct("ScriptStruct /Script/CoreUObject.Rotator"); v.Pitch = p; v.Yaw = y; v.Roll = r; return v end
 
@@ -90,7 +131,7 @@ local function spawn()
     set_state("on", "attached to the right controller via " .. pc:get_full_name())
 end
 
-uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
+uevr.sdk.callbacks.on_pre_engine_tick(perf_wrap("pre tick", function(engine, delta)
     local ok, err = pcall(function()
         st.t = st.t + (delta or 0)
         if st.t >= 1 then st.t = 0; load_settings() end
@@ -108,6 +149,6 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
         end
     end)
     if not ok then set_state("failed", tostring(err)); remove() end
-end)
+end))
 
 log("loaded (menu_beam default 0)")

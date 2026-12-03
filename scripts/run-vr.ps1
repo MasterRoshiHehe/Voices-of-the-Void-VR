@@ -44,6 +44,7 @@ param(
     [int]$LateInjectTimeoutMinutes = 60,       # bound on the wait for F10
     [switch]$Pointer,                          # install the flat-menu laser pointer (votv_pointer.dll, menu thread) for this run (opt-in while under test)
     [switch]$NoMarks,                          # don't install the marks plugin (votv_marks.dll, on by default: left grip + right stick click or F8 drops a mark into <repo>\marks\; passive until pressed)
+    [string]$ModProfile = '',                 # UE4SS/Thunderstore mods: '' = newest r2modman VotV profile, a profile name or path, or 'none' (scripts/ue4ss-mods.ps1)
     [switch]$DryRun                            # run every pre-launch check and fix, then stop without launching
 )
 
@@ -188,6 +189,24 @@ try {
     $dropped = @($GameArgs | Where-Object { $_ -match '^-(vulkan|opengl|sm5vulkan)$' })
     if ($dropped) { $GameArgs = @($GameArgs | Where-Object { $_ -notmatch '^-(vulkan|opengl|sm5vulkan)$' }); Write-RunLog "WARNING: removed $($dropped -join ' ') from the game arguments (UEVR supports DX11/DX12 only)" }
     if (-not ($GameArgs | Where-Object { $_ -match $rhiFlags })) { $GameArgs = @($GameArgs) + '-d3d11'; Write-RunLog 'no DX flag in the game arguments: added -d3d11' }
+    # Game window (VR menu > Game window, keys win_windowed / win_size in votv_controls_user.txt): windowed so alt-tab
+    # leaves the desktop alone. The game's lib.setSettings forces exclusive fullscreen (r.setRes WxHf) only while the
+    # window reports fullscreen, so starting windowed keeps it windowed.
+    $winOn = 1; $winSize = 0
+    $winUser = Join-Path $profileDir 'votv_controls_user.txt'
+    if (Test-Path $winUser) {
+        foreach ($l in Get-Content $winUser) {
+            if ($l -match '^\s*win_windowed\s*=\s*([-\d.]+)') { $winOn = [int][double]$Matches[1] }
+            if ($l -match '^\s*win_size\s*=\s*([-\d.]+)') { $winSize = [int][double]$Matches[1] }
+        }
+    }
+    $winW = @(1280, 1600, 1920, 960); $winH = @(720, 900, 1080, 540)
+    if ($winSize -lt 0 -or $winSize -gt 3) { $winSize = 0 }
+    $GameArgs = @($GameArgs | Where-Object { $_ -notmatch '^-(windowed|fullscreen|ResX=.*|ResY=.*)$' })
+    if ($winOn -ne 0) {
+        $GameArgs = @($GameArgs) + '-windowed' + "-ResX=$($winW[$winSize])" + "-ResY=$($winH[$winSize])"
+        Write-RunLog "game window (effective): windowed $($winW[$winSize])x$($winH[$winSize]) (win_windowed=1 win_size=$winSize)"
+    } else { Write-RunLog 'game window (effective): game decides (win_windowed=0), may be fullscreen' }
     Write-RunLog "launch $exe $($GameArgs -join ' ') | inject=$(-not $NoInject) delay=${InjectDelaySeconds}s"
     $knownHash = '5e690d8f62fe6ce5b9d46815dd05ced45e52a4f110e91f0b6248bbacbe96f6cc'
     if ($exeHash -ne $knownHash) { Write-RunLog "WARNING: game exe differs from the build in RESEARCH.md §0 ($knownHash)" }
@@ -198,6 +217,10 @@ try {
     Write-RunLog "game Win64 folder extras: $(if ($extra) { $extra -join ', ' } else { 'none' })"
     $loaders = @($extra | Where-Object { $_ -match '^(dwmapi|UE4SS|xinput1_3|version|winmm|dinput8|d3d11|dxgi)\.dll$|^(ue4ss|shimloader)$' })
     if ($loaders) { Write-RunLog "WARNING: mod loader files next to the game exe: $($loaders -join ', '). UEVR together with them is untested." }
+    # UE4SS / Thunderstore mods (r2modman profile): same loader files + launch arguments r2modman's Start modded uses.
+    . (Join-Path $scriptDir 'ue4ss-mods.ps1')
+    $modArgs = @(Enable-ModProfile $ModProfile $win64 ${function:Write-RunLog})
+    if ($modArgs) { $GameArgs = @($GameArgs) + $modArgs; Write-RunLog "mods: launch arguments added: $($modArgs -join ' ')" }
 
     # Profile: seed from the repo baseline only if missing (or on request).
     New-Item -ItemType Directory -Force $profileDir | Out-Null
@@ -248,6 +271,18 @@ try {
         Copy-Item $ptrDll $ptrDst -Force
         Write-RunLog "pointer plugin installed: votv_pointer.dll sha256 $((Get-FileHash $ptrDll -Algorithm SHA256).Hash.Substring(0,12))"
     } else { Write-RunLog "pointer plugin: not installed ($(if (-not $Pointer) { 'no -Pointer' } elseif ($LateInject) { '-LateInject' } else { 'not built' }))" }
+    # Calibrate-Pointer.bat leaves scripts\votv_pointer.txt with ptr_calibrate=1, ptr_click=0 and, after a fit,
+    # ptr_screen_uevr=0 (old head-relative screen model). Run 2026-11-30_19-14-29 kept that: no clicks all run, every
+    # trigger pull became a calibration corner (drone sack inventory too), and the pointer missed UEVR's quad.
+    # Normal launches set such a file aside so the pointer uses UEVR's own UI quad with clicks on.
+    $ptrCfg = Join-Path $profileDir 'scripts\votv_pointer.txt'
+    if ($Feature -ne 'pointer-calibration' -and (Test-Path $ptrCfg)) {
+        if (Select-String -Path $ptrCfg -Pattern '^\s*ptr_(calibrate\s*=\s*1|click\s*=\s*0|screen_uevr\s*=\s*0)\b' -Quiet) {
+            $ptrOld = Join-Path $profileDir "scripts\votv_pointer.retired-$stamp.txt"
+            Move-Item $ptrCfg $ptrOld -Force -ErrorAction SilentlyContinue
+            Write-RunLog "pointer settings: calibration leftovers in votv_pointer.txt moved to $(Split-Path $ptrOld -Leaf) (pointer uses UEVR's UI quad, clicks on)"
+        }
+    }
     # Runtime: the repo baseline is the source of truth (the injector rewrites the AppData copy).
     # -Runtime OpenVR is a per-run override (SteamVR parallel test); the default stays OpenXR and
     # is restored in the finally block.
@@ -298,7 +333,12 @@ try {
     }
 
     # Launch the game.
-    Start-Process -FilePath $exe -ArgumentList $GameArgs -WorkingDirectory (Split-Path $exe) | Out-Null
+    # Arguments with spaces (mod profile paths) need quotes: Start-Process joins the array with plain spaces.
+    $argLine = ($GameArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    Write-RunLog "game arguments: $argLine"
+    # The VotV VR loader mod (r2modman package, src\votv_vr_loader) stays idle when this launcher injects UEVR itself.
+    $env:VOTVVR_INJECTOR = if ($NoInject) { '0' } else { '1' }
+    Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory (Split-Path $exe) | Out-Null
     $deadline = (Get-Date).AddSeconds($ProcessWaitSeconds)
     while (-not ($game = Get-Process -Name $procName -ErrorAction SilentlyContinue | Select-Object -First 1)) {
         if ((Get-Date) -gt $deadline) { throw "$procName did not start within ${ProcessWaitSeconds}s" }
@@ -424,7 +464,9 @@ catch {
     Write-RunLog "ERROR: $($_.Exception.Message)"
 }
 finally {
-    # Always clean up: the injector goes away with the run. Nothing was put in the game folder.
+    # UE4SS mods: keep UE4SS.log, remove loader files this run added to the game folder (none if r2modman put them there).
+    if (Get-Command Complete-ModRun -ErrorAction SilentlyContinue) { Complete-ModRun (Join-Path $GameDir 'VotV\Binaries\Win64') $runDir ${function:Write-RunLog} }
+    # Always clean up: the injector goes away with the run.
     # Close gracefully first so the injector saves its settings (user.config), then force.
     foreach ($p in @(Get-Process -Name 'UEVRInjector' -ErrorAction SilentlyContinue)) {
         $p.CloseMainWindow() | Out-Null

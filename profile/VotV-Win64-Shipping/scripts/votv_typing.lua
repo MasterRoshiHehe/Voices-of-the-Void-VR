@@ -28,6 +28,46 @@
 -- typing_range of the view: typing_desk_fwd / typing_desk_down / typing_desk_side (cm from the tracking origin to each index
 -- fingertip), typing_key_cm (key pitch of the slide). Log lines: "[votv-typing]".
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "typing"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-typing] " .. tostring(s)) end) end
 
 local cfg = { typing_on = 1, typing_range = 90, typing_measured = 1, typing_desk_fwd = 72, typing_desk_down = 55, typing_desk_side = 13, typing_key_cm = 2.4, typing_cols = 22.5, typing_rows = 6.5, typing_margin = 0.03,
@@ -49,7 +89,7 @@ local function parse_cfg(text)
 end
 
 local st = { on = false, want = false, names = {}, home = {}, tip = {}, off = { [0] = { 0, 0, 0 }, [1] = { 0, 0, 0 } },
-             press = {}, last_key = { [0] = -1e9, [1] = -1e9 }, clock = 0, fails = 0 }
+             press = {}, rest = {}, last_key = { [0] = -1e9, [1] = -1e9 }, clock = 0, fails = 0 }
 
 -- typing.hpp home(): where each finger rests (index on F / J, thumbs on the space bar), key units
 local function finger_home(side, finger)
@@ -62,13 +102,25 @@ local function key_group(col, row)
     return "main"
 end
 
+-- Right hand rests on the number pad / arrow keys after using them (user 2026-12-01: "the location of the numpad isn't
+-- always consistent when the hand moves back to the default keyboard position and then moves to the numpad again").
+-- Was: typing_return_ms after every key the hand slid home to J, so typing digits at reading speed sent it back and forth
+-- and each first digit dipped while still sliding. Now it stays on the group it last used (index on numpad 4, or on Left)
+-- until the right hand types a main-block key. Rest = finger home col/row, key col/row (as st.press).
+local REST = { pad = { 8.25, 2.5, 19.0, 2.5 }, arrow = { 8.25, 2.5, 15.75, 0.5 } }
+-- Windows reports numpad Enter as VK_RETURN like the main Enter (GetAsyncKeyState has no extended flag), so typing.hpp
+-- maps it to the main Enter (13.9, 2.5), pinky: the hand jumped back to the main block after every number entry. While
+-- the right hand rests on the number pad, Enter is the numpad Enter (full-size grid col 22, rows 0.5-1.5).
+local MAIN_ENTER, PAD_ENTER = { 13.9, 2.5 }, { 22.0, 1.0 }
+
+local function typing_return_ms_text() return tostring(cfg.typing_return_ms) .. " ms" end
 local function words(s) local w = {}; for x in string.gmatch(s, "%S+") do w[#w + 1] = x end; return w end
 local function on_type(data)
     local w = words(data)
     if w[1] == "on" and #w >= 7 then
         st.want = true; st.names = { [1] = w[2], [0] = w[3] }
         st.home = { [0] = { tonumber(w[4]), tonumber(w[5]) }, [1] = { tonumber(w[6]), tonumber(w[7]) } }
-        st.off = { [0] = { 0, 0, 0 }, [1] = { 0, 0, 0 } }; st.press = {}
+        st.off = { [0] = { 0, 0, 0 }, [1] = { 0, 0, 0 } }; st.press = {}; st.rest = {}
     elseif w[1] == "track" and #w >= 12 then
         local n = {}; for i = 2, 12 do n[#n + 1] = tonumber(w[i]) end
         st.track = n; st.vmap = nil
@@ -77,8 +129,21 @@ local function on_type(data)
     elseif w[1] == "key" and #w >= 5 then
         local side, finger = tonumber(w[2]), tonumber(w[3])
         local hc, hr = finger_home(side, finger)
-        st.press[side] = { hc, hr, hc + tonumber(w[4]), hr + tonumber(w[5]) }   -- finger home col/row, key col/row
+        local kc, kr = hc + tonumber(w[4]), hr + tonumber(w[5])
+        if side == 1 and finger == 4 and st.rest[1] == "pad" and math.abs(kc - MAIN_ENTER[1]) < 0.02 and math.abs(kr - MAIN_ENTER[2]) < 0.02 then
+            kc, kr = PAD_ENTER[1], PAD_ENTER[2]
+        end
+        st.press[side] = { hc, hr, kc, kr }   -- finger home col/row, key col/row
         st.last_key[side] = st.clock
+        if side == 1 then
+            local g = key_group(kc, kr)
+            local r = g ~= "main" and g or nil
+            if r ~= st.rest[1] then
+                log(r and ("right hand stays on the " .. (r == "pad" and "number pad" or "arrow keys") .. " until it types a main-block key (key col " .. kc .. " row " .. kr .. ")")
+                      or ("right hand goes back to the main keys after " .. typing_return_ms_text() .. " (key col " .. kc .. " row " .. kr .. ")"))
+                st.rest[1] = r
+            end
+        end
     end
 end
 
@@ -91,7 +156,8 @@ end)
 
 local api = uevr.api
 local function find(path) local ok, o = pcall(function() return api:find_uobject(path) end); return ok and o or nil end
-local function struct(path) local c = find(path); return c and StructObject.new(c) or nil end
+local struct_cls = {}   -- optimization pass 2026-12-01: class looked up once, not per call
+local function struct(path) local c = struct_cls[path]; if c == nil then c = find(path); struct_cls[path] = c end; return c and StructObject.new(c) or nil end
 local function uvec(x, y, z) local v = struct("ScriptStruct /Script/CoreUObject.Vector"); v.X = x; v.Y = y; v.Z = z; return v end
 local kml = nil
 local function lib()
@@ -375,7 +441,7 @@ local function stop()
     log("typing off: hands back on the controllers")
 end
 
-uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+uevr.sdk.callbacks.on_post_engine_tick(perf_wrap("post tick", function(engine, delta)
     st.clock = st.clock + delta * 1000
     if not st.want and not st.on then return end
     local ok, err = pcall(function()
@@ -395,10 +461,11 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         elseif st.kb.layout then kb = layout_frame(st.kb)
         else kb = keyboard_frame(st.kb.comp, V(pawn.Camera:K2_GetComponentLocation())) end
         if kb == nil then return end
-        local hit = struct("ScriptStruct /Script/Engine.HitResult")
+        st.hit = st.hit or struct("ScriptStruct /Script/Engine.HitResult")   -- reused out-param
+        local hit = st.hit
         local k = math.min(1, delta * cfg.typing_slide)
         for side = 0, 1 do
-            if st.clock - st.last_key[side] > cfg.typing_return_ms then st.press[side] = nil end
+            if st.clock - st.last_key[side] > cfg.typing_return_ms then st.press[side] = st.rest[side] and REST[st.rest[side]] or nil end
             local o, g = st.off[side], slide_goal(side, kb)
             for i = 1, 3 do o[i] = o[i] + (g[i] - o[i]) * k end
             place(side, kb, hit)
@@ -409,6 +476,6 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if st.fails <= 5 then log("tick error " .. tostring(err)) end
         if st.on then st.on = false; st.want = false; pcall(stop) end
     end
-end)
+end))
 
 log("loaded (waits for votv_controls.dll typing events)")

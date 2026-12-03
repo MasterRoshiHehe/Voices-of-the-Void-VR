@@ -19,6 +19,46 @@
 -- Only UEVR-provided APIs are used (uevr.*, UEVR_UObjectHook, require); UEVR 1.05's Lua has no fs/io/os.
 -- Everything runs inside pcall so an error is logged, never a blocking error dialog.
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "menu_camera"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local api = uevr.api
 
 local function log(s)
@@ -642,8 +682,10 @@ local function tick()
             log("  cursor: bShowMouseCursor=" .. tostring(try(function() return pc.bShowMouseCursor end, "?")) ..
                 " DefaultMouseCursor=" .. tostring(try(function() return pc.DefaultMouseCursor end, "?")) ..
                 " CurrentMouseCursor=" .. tostring(try(function() return pc.CurrentMouseCursor end, "?")))
+            -- optimization pass 2026-12-01: was outside this block, so every gameplay view change (computer, bed, ATV)
+            -- walked every UserWidget and, per new widget class, every UFunction in memory
+            log_widgets()
         end
-        log_widgets()
     end
 
     -- Flat-menu worlds: the main menu only. preLoad (OMEGA WARNING) was added 2026-11-27 and removed again the
@@ -772,7 +814,7 @@ local ok_start, err_start = pcall(function()
             if on ~= umg_dot_enabled then umg_dot_enabled = on; log("umg dot " .. (on and "enabled" or "disabled") .. " by votv_pointer.txt") end
         end
     end)
-    uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
+    uevr.sdk.callbacks.on_pre_engine_tick(perf_wrap("pre tick", function(engine, delta)
         local okp, errp = pcall(pin_enforce)
         if not okp then log_error("menu pin", errp) end
         local okm, errm = pcall(move_dot)
@@ -785,6 +827,6 @@ local ok_start, err_start = pcall(function()
             tick()
         end)
         if not ok then log_error("tick", err) end
-    end)
+    end))
 end)
 pcall(log, ok_start and "votv_menu_camera.lua loaded" or ("votv_menu_camera.lua failed to start: " .. tostring(err_start)))

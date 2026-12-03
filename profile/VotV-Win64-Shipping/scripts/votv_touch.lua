@@ -25,6 +25,46 @@
 -- Pose settings are read by the plugin: touch_point, touch_point_trig, touch_point_curl, touch_point_thumb.
 -- Log lines: "[votv-touch]".
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "touch"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-touch] " .. tostring(s)) end) end
 
 local cfg = { touch_on = 1, touch_need_point = 1, touch_margin = 0, touch_depth = 0.2, touch_release = 0.8, touch_face_only = 1,
@@ -131,15 +171,21 @@ local function in_box(comp, tip, grow_side, grow_depth)
     local ex, ey, ez = e.X * math.abs(sc.X) + grow_side, e.Y * math.abs(sc.Y) + grow_depth, e.Z * math.abs(sc.Z) + grow_side
     local face = math.abs(lx) <= ex and math.abs(lz) <= ez
     local inside = face and math.abs(ly) <= ey
-    -- centred-ness (to pick one key if two overlap); in front = within the face outline but not yet pushed in
-    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2, face and not inside, lx, ly, lz
+    -- centred-ness (to pick one key if two overlap); in front = within the face outline, on the face side (+Y) and
+    -- not yet pushed in. Was "face and not inside", which also counted a tip BEHIND the key (pushed through it), so
+    -- pulling the finger back out re-entered the box "from the front" and pressed again (user 2026-12-01: "pressing
+    -- buttons twice ... registering touch when I press and release"; runs 03-19-51 / 03-53-19: every double press =
+    -- press at local y > 0, tip at y -2..-3, second press on the way back). Keys face +Y: passwordLock dump, key_N
+    -- RelativeLocation y 5.5 (keys on the lock's +Y side), no rotation; logged approaches come from y +1.5 .. +5.
+    return inside, (lx / ex) ^ 2 + (lz / ez) ^ 2, face and ly > ey, lx, ly, lz
 end
 
 -- Debug marker (user 17:05: the touch point does not line up with the finger): a small wire box at each computed
 -- fingertip, the same kind of box as the game's look-at marker, so the touch point can be seen in the headset.
 -- touch_marker=0 hides it; touch_marker_cm = half-size.
 local function find(path) local ok, o = pcall(function() return api:find_uobject(path) end); return ok and o or nil end
-local function struct(path) local c = find(path); return c and StructObject.new(c) or nil end
+local struct_cls = {}   -- optimization pass 2026-12-01: class looked up once, not per call
+local function struct(path) local c = struct_cls[path]; if c == nil then c = find(path); struct_cls[path] = c end; return c and StructObject.new(c) or nil end
 local function vec(x, y, z) local v = struct("ScriptStruct /Script/CoreUObject.Vector"); v.X = x; v.Y = y; v.Z = z; return v end
 local function rot0() local v = struct("ScriptStruct /Script/CoreUObject.Rotator"); v.Pitch = 0; v.Yaw = 0; v.Roll = 0; return v end
 local kml, ksl = nil, nil
@@ -321,7 +367,7 @@ local function touch(side, tip)
     end
 end
 
-uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+uevr.sdk.callbacks.on_post_engine_tick(perf_wrap("post tick", function(engine, delta)
     st.t = st.t + delta
     clock = st.t
     if cfg.touch_on == 0 then return end
@@ -341,6 +387,6 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         end
     end)
     if not ok then st.fails = st.fails + 1; if st.fails <= 5 then log("tick error " .. tostring(err)) end end
-end)
+end))
 
 log("loaded (keypads; tips come from votv_controls.dll)")

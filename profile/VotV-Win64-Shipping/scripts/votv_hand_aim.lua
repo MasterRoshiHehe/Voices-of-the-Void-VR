@@ -15,9 +15,49 @@
 -- Settings arrive from the controls plugin as "votv_cfg" Lua events (keys hand_*, from scripts\votv_controls.txt;
 -- UEVR 1.05 Lua has no file access). Idle until the plugin is seen. Log lines: "[votv-hand]".
 
+
+-- Perf timing (optimization pass 2026-12-01): how long this script's engine-tick callbacks take. One summary line per
+-- callback every 30 s, and a line at once for any single call over 20 ms (max 10 per 30 s), to name the script behind
+-- the 2-second stutter. Clock: os.clock (wall clock on Windows) if this Lua has it, else KismetMathLibrary.Now.
+local perf_wrap
+do
+    local name = "hand_aim"
+    local function plog(s) pcall(function() uevr.params.functions.log_info("[votv-perf] " .. name .. " " .. s) end) end
+    local clock, kml_now = nil, nil
+    if pcall(function() return os.clock() end) then clock = function() return os.clock() end; plog("timing clock: os.clock")
+    else
+        clock = function()
+            if kml_now == nil then kml_now = uevr.api:find_uobject("Class /Script/Engine.KismetMathLibrary"):get_class_default_object() end
+            return kml_now:Now().Ticks / 1e7
+        end
+        plog("timing clock: KismetMathLibrary.Now (no os.clock)")
+    end
+    perf_wrap = function(what, f)
+        local n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+        return function(engine, delta)
+            local ok0, t0 = pcall(clock)
+            local ok, err = pcall(f, engine, delta)
+            if ok0 then
+                local ok1, t1 = pcall(clock)
+                if ok1 then
+                    local ms = (t1 - t0) * 1000
+                    n = n + 1; sum = sum + ms; if ms > max then max = ms end
+                    if ms > 20 then slow = slow + 1; if lines < 10 then lines = lines + 1; plog(string.format("%s took %.0f ms", what, ms)) end end
+                end
+            end
+            acc = acc + (delta or 0)
+            if acc >= 30 then
+                if n > 0 then plog(string.format("%s: %d calls, mean %.3f ms, max %.1f ms, %d over 20 ms", what, n, sum / n, max, slow)) end
+                n, sum, max, slow, lines, acc = 0, 0, 0, 0, 0, 0
+            end
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local function log(s) pcall(function() uevr.params.functions.log_info("[votv-hand] " .. tostring(s)) end) end
 
-local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 2, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1, hand_ragdoll_head = 1 }
+local cfg = { hand_aim = 1, hand_arms = 0, hand_log_s = 0, hand_pre_apply = 0, hand_tick_apply = 0, hand_max_cm = 150, hand_gpcm_hook = 1, hand_gpcm_cache = 1, hand_marker_box = 1, hand_hide_flat_marker = 1, hand_marker_cm = 1, debug_squares = 0, hand_use_lock = 1, hand_ragdoll_head = 1 }
 local active = false
 
 local function parse_cfg(text)
@@ -60,8 +100,10 @@ local function find(path)
     local ok, o = pcall(function() return api:find_uobject(path) end)
     return ok and o or nil
 end
+local struct_cls = {}   -- optimization pass 2026-12-01: class looked up once, not per call
 local function struct(path)
-    local c = find(path)
+    local c = struct_cls[path]
+    if c == nil then c = find(path); struct_cls[path] = c end
     if c == nil then return nil end
     return StructObject.new(c)
 end
@@ -315,7 +357,7 @@ local function log_down(pawn)
     end
 end
 
-uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+uevr.sdk.callbacks.on_post_engine_tick(perf_wrap("post tick", function(engine, delta)
     if use_lock ~= nil then
         use_lock.age = use_lock.age + delta
         if use_lock.age > 10 then log("use lock off: still held after 10 s (pawn changed?), giving the ray back to the hand"); use_lock = nil end
@@ -359,7 +401,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         if cfg.hand_tick_apply ~= 0 then pcm:K2_SetActorLocationAndRotation(loc, r, false, hit, false) end
         state.sets = state.sets + 1
         state.t = state.t + delta
-        if state.t - state.last_log >= cfg.hand_log_s then
+        if cfg.hand_log_s > 0 and state.t - state.last_log >= cfg.hand_log_s then
             state.last_log = state.t
             local head = pawn.Camera:K2_GetComponentLocation()
             local now = pcm:K2_GetActorLocation()
@@ -372,7 +414,7 @@ uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
         state.fails = state.fails + 1
         if state.fails <= 5 then log("tick error " .. tostring(err)) end
     end
-end)
+end))
 
 -- Also apply at the start of the next frame (in case anything resets the camera manager actor between frames),
 -- and log where the game's own look ray actually went (user 02:33: "I don't highlight things with my hand
@@ -387,7 +429,7 @@ end
 local function sub(a, b) return { X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z } end
 
 local pre_t = 0
-uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
+uevr.sdk.callbacks.on_pre_engine_tick(perf_wrap("pre tick", function(engine, delta)
     gpcm_frame = gpcm_frame + 1   -- new frame: the GetPlayerCameraManager hook redoes its lookups once
     if not active or cfg.hand_aim == 0 or state.hand == nil or state.untracked then return end
     pcall(function()
@@ -397,7 +439,7 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
         local moved = dist(pcm:K2_GetActorLocation(), loc)
         if cfg.hand_pre_apply ~= 0 then pcm:K2_SetActorLocationAndRotation(loc, r, false, hit, false) end
         pre_t = pre_t + delta
-        if pre_t < cfg.hand_log_s then return end
+        if cfg.hand_log_s <= 0 or pre_t < cfg.hand_log_s then return end
         pre_t = 0
         local pawn = state.pawn
         local hf = state.hand:GetForwardVector()
@@ -427,6 +469,6 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
         end
         log(msg)
     end)
-end)
+end))
 
 log("loaded (idle until the controls plugin is seen)")
