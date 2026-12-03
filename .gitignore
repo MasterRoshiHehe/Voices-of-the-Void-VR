@@ -91,3 +91,20 @@ graphify-out/
 # scripts\ship.ps1 request file (written by threads, consumed by ship.ps1)
 ship-request.txt
 ship-request.last.txt
+
+# Thunderstore package output (scripts/pack-thunderstore.ps1)
+dist/
+
+# Scratch folders/files and editor backups from threads
+tmp_*/
+tmp_*
+*.bak
+*.orig
+# .NET build output (src/handmesh)
+obj/
+bin/
+# Everything under hand-mesh/ is exported from the game or generated from it
+hand-mesh/
+# Local per-user controls overrides
+votv_controls_user.txt
+*discord_token*
